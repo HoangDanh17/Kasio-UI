@@ -1,0 +1,8 @@
+node_modules
+.next
+out
+*.local
+tsconfig.tsbuildinfo
+.env
+.env.*
+!.env.example
