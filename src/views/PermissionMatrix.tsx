@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDownIcon, ChevronRightIcon, SearchIcon } from 'lucide-react';
 import { api, messageOf } from '@/api/client';
 import { normalizeSearch } from '@/lib/format';
+import { notify } from '@/lib/toast';
+import { cn } from '@/lib/utils';
 import type { PermissionState, RolePermission } from '@/api/types';
 import {
   Badge,
@@ -127,10 +129,6 @@ export function PermissionMatrix({
   const grouped = useMemo(() => {
     const term = normalizeSearch(search.trim());
     const filtered = rows.filter((state) => {
-      const effect = draft[state.id] ?? state.setting;
-      const enabled = effect === 'Allow' ? true : effect === 'Deny' ? false : state.hasPermission;
-      const explicit = effect !== 'Inherit';
-      if (!enabled && !explicit && !term) return false;
       if (!term) return true;
       return (
         normalizeSearch(state.displayName).includes(term) ||
@@ -199,10 +197,12 @@ export function PermissionMatrix({
         method: 'PUT',
         body: JSON.stringify({ changes }),
       });
+      notify.updated('Đã lưu phân quyền');
       await load();
       setSavedAt(Date.now());
     } catch (saveFailure) {
       setSaveError(saveFailure);
+      notify.error(messageOf(saveFailure));
     } finally {
       setSaving(false);
     }
@@ -286,12 +286,29 @@ export function PermissionMatrix({
                           <div
                             key={state.id}
                             title={state.name}
-                            className="hover:bg-surface-alt/40 flex flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:gap-4"
+                            className={cn(
+                              'border-line flex flex-col gap-2 border-b px-3.5 py-3 last:border-b-0 sm:flex-row sm:items-center sm:gap-4',
+                              effect === 'Allow' && 'bg-success-soft/35',
+                              effect === 'Deny' && 'bg-danger-soft/35',
+                              effect === 'Inherit' && 'hover:bg-surface-alt/50',
+                            )}
                           >
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-medium">{state.displayName}</span>
+                                <span
+                                  className={cn(
+                                    'size-2 shrink-0 rounded-full',
+                                    effective(state) ? 'bg-success' : 'bg-line-strong',
+                                  )}
+                                  aria-hidden="true"
+                                />
+                                <span className="text-ink-soft font-medium">{state.displayName}</span>
                                 {restricted ? <Badge tone="warn">Chỉ chủ trọ được cấp</Badge> : null}
+                                {effect !== 'Inherit' ? (
+                                  <Badge tone={effect === 'Allow' ? 'ok' : 'danger'}>
+                                    {effect === 'Allow' ? 'Ghi đè: cho phép' : 'Ghi đè: từ chối'}
+                                  </Badge>
+                                ) : null}
                               </div>
                             </div>
 

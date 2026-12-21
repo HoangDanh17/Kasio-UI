@@ -9,6 +9,7 @@ import { TicketChatDialog } from '@/components/TicketChatDialog';
 import { buttonVariants } from '@/components/ui/button';
 import {
   Badge,
+  DateInput,
   EmptyState,
   ErrorNote,
   Input,
@@ -24,7 +25,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui';
-import { formatDate } from '@/lib/format';
+import { formatDate, formatRoomLabel } from '@/lib/format';
+import { notify } from '@/lib/toast';
 import {
   TICKET_PRIORITY,
   TICKET_STATUS,
@@ -40,6 +42,8 @@ export function OwnerTicketsView() {
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -70,6 +74,8 @@ export function OwnerTicketsView() {
 
       if (status) query.set('status', status);
       if (appliedSearch) query.set('search', appliedSearch);
+      if (from) query.set('from', `${from}T00:00:00Z`);
+      if (to) query.set('to', `${to}T23:59:59Z`);
 
       setTickets(await api<PagedResponse<TicketResponse>>(`/api/tickets?${query.toString()}`));
     } catch (loadError) {
@@ -77,11 +83,23 @@ export function OwnerTicketsView() {
     } finally {
       setLoading(false);
     }
-  }, [appliedSearch, page, status]);
+  }, [appliedSearch, from, page, status, to]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!tickets) return;
+    const url = new URL(window.location.href);
+    const ticketId = url.searchParams.get('ticket');
+    if (!ticketId) return;
+    const found = tickets.items.find((item) => item.id === ticketId);
+    if (!found) return;
+    setChatTicket(found);
+    url.searchParams.delete('ticket');
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [tickets]);
 
   async function changeStatus(ticketId: string, nextStatus: string) {
     setActionError(null);
@@ -92,9 +110,11 @@ export function OwnerTicketsView() {
         method: 'PUT',
         body: JSON.stringify({ status: nextStatus }),
       });
+      notify.updated('Đã cập nhật trạng thái phiếu');
       await load();
     } catch (actionFailure) {
       setActionError(actionFailure);
+      notify.error(messageOf(actionFailure));
     } finally {
       setBusyId(null);
     }
@@ -114,16 +134,16 @@ export function OwnerTicketsView() {
         title="Danh sách phiếu"
         description={tickets ? `${tickets.totalCount} phiếu.` : undefined}
         actions={
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          <div className="flex w-full flex-wrap items-center gap-2">
             <Input
-              className="w-full sm:w-56"
+              className="w-full sm:w-52"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Tìm phòng, tiêu đề…"
               aria-label="Tìm phiếu sự cố"
             />
             <SimpleSelect
-              className="w-full sm:w-48"
+              className="w-full sm:w-40"
               value={status || 'all'}
               onValueChange={(value) => {
                 setStatus(value === 'all' ? '' : value);
@@ -138,6 +158,34 @@ export function OwnerTicketsView() {
                 })),
               ]}
             />
+            <div className="flex items-center gap-1.5">
+              <span className="text-ink-muted text-xs">Từ</span>
+              <DateInput
+                id="owner-tickets-from"
+                className="w-32"
+                value={from}
+                max={to || undefined}
+                onChange={(event) => {
+                  setFrom(event.target.value);
+                  setPage(1);
+                }}
+                aria-label="Lọc từ ngày"
+              />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-ink-muted text-xs">Đến</span>
+              <DateInput
+                id="owner-tickets-to"
+                className="w-32"
+                value={to}
+                min={from || undefined}
+                onChange={(event) => {
+                  setTo(event.target.value);
+                  setPage(1);
+                }}
+                aria-label="Lọc đến ngày"
+              />
+            </div>
           </div>
         }
       >
@@ -152,7 +200,7 @@ export function OwnerTicketsView() {
 
         {tickets && tickets.items.length > 0 ? (
           <>
-            <div className="border-line hidden border-t md:block">
+            <div className="border-line hidden border-t xl:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -170,7 +218,7 @@ export function OwnerTicketsView() {
                 <TableBody>
                   {tickets.items.map((ticket) => (
                     <TableRow key={ticket.id}>
-                      <TableCell className="font-semibold">{ticket.roomCode}</TableCell>
+                      <TableCell className="font-semibold">{formatRoomLabel(ticket.roomCode)}</TableCell>
                       <TableCell className="max-w-[360px] whitespace-normal">
                         <span className="block font-medium">{ticket.title}</span>
                         <span className="text-ink-muted block text-xs">{ticket.description}</span>
@@ -220,13 +268,13 @@ export function OwnerTicketsView() {
               </Table>
             </div>
 
-            <ul className="border-line divide-line divide-y border-t md:hidden">
+            <ul className="border-line divide-line divide-y border-t xl:hidden">
               {tickets.items.map((ticket) => (
                 <li key={ticket.id} className="py-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <span className="block font-semibold break-words">
-                        {ticket.roomCode} · {ticket.title}
+                        {formatRoomLabel(ticket.roomCode)} · {ticket.title}
                       </span>
                       <span className="text-ink-muted block text-xs break-words">
                         {ticket.description}

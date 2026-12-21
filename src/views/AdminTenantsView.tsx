@@ -245,7 +245,7 @@ export function AdminTenantsView() {
 
         {tenants && tenants.items.length > 0 ? (
           <>
-            <div className="border-line hidden border-t md:block">
+            <div className="border-line hidden border-t xl:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -313,7 +313,7 @@ export function AdminTenantsView() {
               </Table>
             </div>
 
-            <ul className="divide-line border-line divide-y border-t md:hidden">
+            <ul className="divide-line border-line divide-y border-t xl:hidden">
               {tenants.items.map((tenant) => (
                 <li key={tenant.id} className="py-3">
                   <Link

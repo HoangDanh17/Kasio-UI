@@ -56,8 +56,10 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { formatArea, formatMoney, formatWardProvince } from '@/lib/format';
 import { AmenityEditor, type AmenityDraft } from '@/components/AmenityEditor';
+import { FormError } from '@/components/FormError';
 import { ImageUploadField } from '@/components/ImageUploader';
 import { ROOM_STATUS, roomStatusOptions } from '@/lib/status';
+import { notify } from '@/lib/toast';
 
 type RoomDraft = {
   code: string;
@@ -104,8 +106,12 @@ function RoomActions({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`Thao tác phòng ${room.code}`}
-        className={buttonVariants({ variant: 'secondary', size: 'icon-sm' })}
+        aria-label={`Hành động phòng ${room.code}`}
+        className={buttonVariants({
+          variant: 'secondary',
+          size: 'icon-sm',
+          className: 'hover:bg-surface-alt hover:text-ink aria-expanded:bg-surface-alt',
+        })}
       >
         <MoreHorizontalIcon className="size-4" />
       </DropdownMenuTrigger>
@@ -243,23 +249,26 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
     };
 
     try {
-      if (editing) {
-        await api<RoomResponse>(`/api/rooms/${editing.id}`, {
-          method: 'PUT',
-          body: JSON.stringify({ ...payload, status: draft.status } satisfies UpdateRoomPayload),
-        });
-      } else {
-        await api<RoomResponse>(`/api/properties/${propertyId}/rooms`, {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        });
-      }
+       if (editing) {
+         await api<RoomResponse>(`/api/rooms/${editing.id}`, {
+           method: 'PUT',
+           body: JSON.stringify({ ...payload, status: draft.status } satisfies UpdateRoomPayload),
+         });
+         notify.updated('Đã cập nhật phòng', { description: payload.code });
+       } else {
+         await api<RoomResponse>(`/api/properties/${propertyId}/rooms`, {
+           method: 'POST',
+           body: JSON.stringify(payload),
+         });
+         notify.created('Đã tạo phòng', { description: payload.code });
+       }
 
       closeForm();
       await load();
-    } catch (submitError) {
-      setFormError(submitError);
-    } finally {
+     } catch (submitError) {
+       setFormError(submitError);
+       notify.error(messageOf(submitError));
+     } finally {
       setBusy(false);
     }
   }
@@ -368,7 +377,7 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
 
         {rooms && rooms.items.length > 0 ? (
           <>
-            <div className="border-line hidden border-t md:block">
+            <div className="border-line hidden border-t xl:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -379,7 +388,7 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
                     <TableHead scope="col">Tiện nghi</TableHead>
                     <TableHead scope="col">Trạng thái</TableHead>
                     <TableHead scope="col" className="w-px text-right whitespace-nowrap">
-                      Thao tác
+                      Hành động
                     </TableHead>
                   </TableRow>
                 </TableHeader>
@@ -410,12 +419,21 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
                       <TableCell className="text-ink-muted tabular-nums">
                         {formatMoney(room.deposit)}
                       </TableCell>
-                      <TableCell className="text-ink-muted max-w-[220px] text-[13px] whitespace-normal">
-                        {room.amenities.length > 0
-                          ? room.amenities
+                      <TableCell className="text-ink-muted max-w-[220px] text-[13px]">
+                        {room.amenities.length > 0 ? (
+                          <span
+                            className="block truncate"
+                            title={room.amenities
                               .map((amenity) => `${amenity.name} ×${amenity.quantity}`)
-                              .join(', ')
-                          : '—'}
+                              .join(', ')}
+                          >
+                            {room.amenities
+                              .map((amenity) => `${amenity.name} ×${amenity.quantity}`)
+                              .join(', ')}
+                          </span>
+                        ) : (
+                          '—'
+                        )}
                       </TableCell>
                       <TableCell>
                         <Badge tone={ROOM_STATUS[room.status].tone}>
@@ -435,7 +453,7 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
               </Table>
             </div>
 
-            <ul className="divide-line border-line divide-y border-t md:hidden">
+            <ul className="divide-line border-line divide-y border-t xl:hidden">
               {rooms.items.map((room) => (
                 <li key={room.id} className="py-3">
                   <div className="flex items-start justify-between gap-3">
@@ -503,16 +521,6 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
           </DialogHeader>
 
           <form className="flex flex-col gap-1" onSubmit={submit} noValidate>
-            {formError ? (
-              <ErrorNote
-                message={
-                  fields && Object.keys(fields).length > 0
-                    ? 'Một số trường chưa hợp lệ. Kiểm tra các ô được đánh dấu.'
-                    : messageOf(formError)
-                }
-              />
-            ) : null}
-
             {lockedByLease ? (
               <div className="border-warn/30 bg-warn-soft/40 text-ink-soft mb-2 rounded-xl border px-3.5 py-3 text-[13px]">
                 Phòng <strong>{editing?.code}</strong> đang có hợp đồng hiệu lực. Giá thuê, tiền
@@ -621,12 +629,24 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
               ) : null}
             </div>
 
+            <FormError
+              error={formError}
+              labels={{
+                Code: 'Mã phòng',
+                Area: 'Diện tích',
+                Rent: 'Giá thuê',
+                Deposit: 'Tiền cọc',
+                Status: 'Trạng thái',
+                Amenities: 'Vật dụng',
+              }}
+            />
+
             <div className="border-line mt-2 flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end">
               <Button variant="ghost" type="button" onClick={closeForm} disabled={busy}>
                 Hủy
               </Button>
-              <Button type="submit" disabled={busy}>
-                {busy ? 'Đang lưu…' : editing ? 'Lưu thay đổi' : 'Tạo phòng'}
+              <Button type="submit" loading={busy}>
+                {editing ? 'Lưu thay đổi' : 'Tạo phòng'}
               </Button>
             </div>
           </form>

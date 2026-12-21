@@ -7,8 +7,11 @@ import { api, messageOf } from '@/api/client';
 import type { PlatformTenantDetail } from '@/api/types';
 import {
   Badge,
+  Button,
   EmptyState,
   ErrorNote,
+  Field,
+  Input,
   Loading,
   PageHeader,
   Section,
@@ -19,12 +22,17 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui';
+import { Switch } from '@/components/ui/switch';
 import { formatDate, formatWardProvince } from '@/lib/format';
 import { PROPERTY_STATUS, TENANT_STATUS } from '@/lib/status';
+import { notify } from '@/lib/toast';
 
 export function AdminTenantDetailView({ tenantId }: { tenantId: string }) {
   const [tenant, setTenant] = useState<PlatformTenantDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [autoApproveBusy, setAutoApproveBusy] = useState(false);
+  const [suspendReason, setSuspendReason] = useState('');
+  const [statusBusy, setStatusBusy] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -39,6 +47,60 @@ export function AdminTenantDetailView({ tenantId }: { tenantId: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function setAutoApprove(autoApprove: boolean) {
+    if (!tenant || autoApproveBusy) return;
+
+    setAutoApproveBusy(true);
+    setTenant({ ...tenant, autoApprove });
+
+    try {
+      await api(`/api/platform/tenants/${tenant.id}/auto-approve`, {
+        method: 'PUT',
+        body: JSON.stringify({ autoApprove }),
+      });
+      notify.updated(autoApprove ? 'Đã bật tự duyệt tin đăng' : 'Đã tắt tự duyệt tin đăng', {
+        description: tenant.name,
+      });
+    } catch (updateError) {
+      setTenant({ ...tenant, autoApprove: !autoApprove });
+      notify.error(messageOf(updateError));
+    } finally {
+      setAutoApproveBusy(false);
+    }
+  }
+
+  async function suspendTenant() {
+    if (!tenant || !suspendReason.trim()) return;
+    setStatusBusy(true);
+    try {
+      await api(`/api/platform/tenants/${tenant.id}/suspend`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: suspendReason.trim() }),
+      });
+      setSuspendReason('');
+      notify.updated('Đã tạm khóa nhà trọ');
+      await load();
+    } catch (statusError) {
+      notify.error(messageOf(statusError));
+    } finally {
+      setStatusBusy(false);
+    }
+  }
+
+  async function activateTenant() {
+    if (!tenant) return;
+    setStatusBusy(true);
+    try {
+      await api(`/api/platform/tenants/${tenant.id}/activate`, { method: 'POST' });
+      notify.updated('Đã mở khóa nhà trọ');
+      await load();
+    } catch (statusError) {
+      notify.error(messageOf(statusError));
+    } finally {
+      setStatusBusy(false);
+    }
+  }
 
   if (!tenant && !error) {
     return <Loading label="Đang tải thông tin nhà trọ…" />;
@@ -61,16 +123,75 @@ export function AdminTenantDetailView({ tenantId }: { tenantId: string }) {
         description={`Tạo ngày ${formatDate(tenant.createdAt)} · ${TENANT_STATUS[tenant.status].label}.`}
         actions={
           <Link
-            className={buttonVariants({
-              variant: 'secondary',
-              className: 'h-9 px-3.5 text-[13px] font-semibold',
-            })}
+            className="border-rail bg-rail inline-flex h-9 items-center gap-2 rounded-lg border px-3.5 text-[13px] font-semibold text-white no-underline hover:bg-[#1a2620]"
             href="/admin/tenants"
           >
             Danh sách nhà trọ
           </Link>
         }
       />
+
+      <Section
+        title="Tự duyệt tin đăng"
+        description="Khi bật, tin mới của nhà trọ này hiển thị ngay trên marketplace mà không qua hàng chờ duyệt."
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Switch
+              id="tenant-auto-approve"
+              checked={tenant.autoApprove}
+              onCheckedChange={(checked) => void setAutoApprove(checked)}
+              disabled={autoApproveBusy}
+              ariaLabel="Bật tự duyệt tin đăng"
+            />
+            <label htmlFor="tenant-auto-approve" className="text-[13px] font-medium">
+              {tenant.autoApprove ? 'Đang bật tự duyệt' : 'Đang tắt tự duyệt'}
+            </label>
+          </div>
+          <span className="text-ink-muted text-[12px]">
+            Admin vẫn có thể gỡ tin bất kỳ lúc nào.
+          </span>
+        </div>
+      </Section>
+
+      <Section
+        title="Trạng thái nhà trọ"
+        description="Tạm khóa sẽ chặn đăng nhập và vô hiệu hóa phiên của toàn bộ tài khoản thuộc nhà trọ."
+      >
+        {tenant.status === 'Active' ? (
+          <div className="flex flex-col gap-1">
+            <Field id="tenant-suspend-reason" label="Lý do tạm khóa" required>
+              <Input
+                id="tenant-suspend-reason"
+                value={suspendReason}
+                onChange={(event) => setSuspendReason(event.target.value)}
+                placeholder="Ví dụ: vi phạm quy định vận hành…"
+                disabled={statusBusy}
+              />
+            </Field>
+            <div className="pt-1.5">
+              <Button
+                variant="danger"
+                disabled={statusBusy || !suspendReason.trim()}
+                onClick={() => void suspendTenant()}
+              >
+                {statusBusy ? 'Đang khóa…' : 'Tạm khóa nhà trọ'}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <p className="text-ink-muted text-[13px]">
+              Lý do đang khóa: <strong>{tenant.statusReason || 'Chưa ghi lý do'}</strong>
+            </p>
+            <div>
+              <Button disabled={statusBusy} onClick={() => void activateTenant()}>
+                {statusBusy ? 'Đang mở khóa…' : 'Mở khóa nhà trọ'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Section>
 
       <Section title="Thông tin chung">
         <dl className="grid gap-3.5 sm:grid-cols-2">
@@ -122,7 +243,7 @@ export function AdminTenantDetailView({ tenantId }: { tenantId: string }) {
                   {tenant.properties.map((property) => (
                     <TableRow key={property.id}>
                       <TableCell className="max-w-[320px] font-semibold whitespace-normal">
-                        <span className="block">{property.address}</span>
+                        <Link href={`/admin/properties/${property.id}`} className="text-brand block no-underline">{property.address}</Link>
                         {property.name !== tenant.name ? (
                           <span className="text-ink-muted block text-xs font-normal">
                             {property.name}
@@ -149,7 +270,7 @@ export function AdminTenantDetailView({ tenantId }: { tenantId: string }) {
               {tenant.properties.map((property) => (
                 <li key={property.id} className="py-3">
                   <div className="flex items-start justify-between gap-3">
-                    <span className="block font-semibold break-words">{property.address}</span>
+                    <Link href={`/admin/properties/${property.id}`} className="text-brand block font-semibold break-words no-underline">{property.address}</Link>
                     <Badge tone={PROPERTY_STATUS[property.status].tone}>
                       {PROPERTY_STATUS[property.status].label}
                     </Badge>

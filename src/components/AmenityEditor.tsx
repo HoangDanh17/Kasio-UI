@@ -57,6 +57,7 @@ export function AmenityEditor({
             max="999"
             value={item.quantity}
             onChange={(event) => update(index, { quantity: event.target.value })}
+            placeholder="SL"
             aria-label={`Số lượng vật dụng ${index + 1}`}
             className="w-24 shrink-0"
           />

@@ -47,7 +47,7 @@ Tên sản phẩm: Kasio. Không có logo hay bộ nhận diện đã chốt; kh
 
 ## Evidence on Hand
 
-Hợp đồng API thật trong `Kasio-API/Kasio-API/src/Kasio.Contracts`. Tài khoản dev: `admin@gmail.com` / `admin`; owner mẫu `owner.ui@example.com` / `Secret123` (tenant "Nha tro Demo UI"). Không có ảnh, testimonial, số liệu thị trường — không được bịa.
+Hợp đồng API thật trong `Kasio-API/Kasio-API/src/Kasio.Contracts`. Tài khoản quản trị và mật khẩu cấu hình qua biến môi trường, không lưu trong tài liệu. Không có ảnh, testimonial, số liệu thị trường — không được bịa.
 
 ## Product Principles
 

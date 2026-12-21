@@ -69,7 +69,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "border-line text-ink-muted h-10 border-b px-2.5 text-left align-middle text-[11px] font-semibold tracking-[0.06em] whitespace-nowrap uppercase [&:has([role=checkbox])]:pr-0",
+        "border-line text-ink-muted h-10 border-b px-2.5 text-left align-middle text-[11.5px] font-semibold tracking-[0.06em] whitespace-nowrap uppercase [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}

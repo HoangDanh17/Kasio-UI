@@ -17,6 +17,7 @@ import {
   PageHeader,
   Section,
 } from '@/components/ui';
+import { useAuth } from '@/auth/AuthProvider';
 import { formatDate, formatMoney } from '@/lib/format';
 import { TENANT_STATUS } from '@/lib/status';
 
@@ -186,6 +187,8 @@ function RevenueChart({ data }: { data: MonthlyRevenuePoint[] }) {
 }
 
 export function OwnerOverviewView() {
+  const { user } = useAuth();
+  const isManager = user?.roleName === 'manager';
   const [tenant, setTenant] = useState<TenantResponse | null>(null);
   const [overview, setOverview] = useState<TenantOverview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -237,8 +240,12 @@ export function OwnerOverviewView() {
   return (
     <>
       <PageHeader
-        title={tenant.name}
-        description={`Báo cáo vận hành · Tạo ngày ${formatDate(tenant.createdAt)} · ${TENANT_STATUS[tenant.status].label}.`}
+        title={isManager ? 'Tổng quan vận hành' : tenant.name}
+        description={
+          isManager
+            ? `Báo cáo vận hành nhà trọ ${tenant.name} · ${TENANT_STATUS[tenant.status].label}.`
+            : `Báo cáo vận hành · Tạo ngày ${formatDate(tenant.createdAt)} · ${TENANT_STATUS[tenant.status].label}.`
+        }
       />
 
       <Section
@@ -273,12 +280,14 @@ export function OwnerOverviewView() {
             value={String(overview.maintenanceRooms)}
             hint="Tạm thời không cho thuê"
           />
-          <StatCard
-            label="Hợp đồng sắp hết hạn"
-            value={String(overview.expiringLeases)}
-            hint="Trong 30 ngày tới"
-            tone={overview.expiringLeases > 0 ? 'warn' : 'neutral'}
-          />
+          {!isManager ? (
+            <StatCard
+              label="Hợp đồng sắp hết hạn"
+              value={String(overview.expiringLeases)}
+              hint="Trong 30 ngày tới"
+              tone={overview.expiringLeases > 0 ? 'warn' : 'neutral'}
+            />
+          ) : null}
         </div>
 
         <div className="border-line bg-surface-alt/60 mt-4 rounded-xl border p-3.5">
@@ -297,44 +306,77 @@ export function OwnerOverviewView() {
         </div>
       </Section>
 
-      <Section
-        title="Tài chính"
-        description="Doanh thu ghi nhận từ các hóa đơn đã thanh toán."
-        actions={
-          <Link
-            className={buttonVariants({
-              variant: 'secondary',
-              className: 'h-9 px-3.5 text-[13px] font-semibold',
-            })}
-            href="/owner/invoices"
-          >
-            Hóa đơn
-          </Link>
-        }
-      >
-        <RevenueChart data={overview.monthlyRevenue} />
+      {isManager ? (
+        <Section
+          title="Việc cần xử lý"
+          description="Các hóa đơn chưa thu và phiếu báo hư hỏng đang mở trong nhà trọ."
+          actions={
+            <Link
+              className={buttonVariants({
+                variant: 'secondary',
+                className: 'h-9 px-3.5 text-[13px] font-semibold',
+              })}
+              href="/owner/invoices"
+            >
+              Hóa đơn
+            </Link>
+          }
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <StatCard
+              label="Phòng chưa thanh toán"
+              value={String(overview.unpaidRoomCount)}
+              hint={`${overview.unpaidInvoiceCount} hóa đơn · ${formatMoney(overview.unpaidAmount)}`}
+              tone={overview.unpaidInvoiceCount > 0 ? 'warn' : 'neutral'}
+            />
+            <StatCard
+              label="Phiếu báo hư hỏng mở"
+              value={String(overview.openTicketCount)}
+              hint="Mới hoặc đang xử lý"
+              tone={overview.openTicketCount > 0 ? 'warn' : 'neutral'}
+            />
+          </div>
+        </Section>
+      ) : (
+        <Section
+          title="Tài chính"
+          description="Doanh thu ghi nhận từ các hóa đơn đã thanh toán."
+          actions={
+            <Link
+              className={buttonVariants({
+                variant: 'secondary',
+                className: 'h-9 px-3.5 text-[13px] font-semibold',
+              })}
+              href="/owner/invoices"
+            >
+              Hóa đơn
+            </Link>
+          }
+        >
+          <RevenueChart data={overview.monthlyRevenue} />
 
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard
-            label="Doanh thu tháng này"
-            value={formatMoney(overview.revenueThisMonth)}
-            tone={overview.revenueThisMonth > 0 ? 'ok' : 'neutral'}
-          />
-          <StatCard label="Doanh thu năm nay" value={formatMoney(overview.revenueThisYear)} />
-          <StatCard
-            label="Phòng chưa thanh toán"
-            value={String(overview.unpaidRoomCount)}
-            hint={`${overview.unpaidInvoiceCount} hóa đơn · ${formatMoney(overview.unpaidAmount)}`}
-            tone={overview.unpaidInvoiceCount > 0 ? 'warn' : 'neutral'}
-          />
-          <StatCard
-            label="Phiếu báo hư hỏng mở"
-            value={String(overview.openTicketCount)}
-            hint="Mới hoặc đang xử lý"
-            tone={overview.openTicketCount > 0 ? 'warn' : 'neutral'}
-          />
-        </div>
-      </Section>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              label="Doanh thu tháng này"
+              value={formatMoney(overview.revenueThisMonth)}
+              tone={overview.revenueThisMonth > 0 ? 'ok' : 'neutral'}
+            />
+            <StatCard label="Doanh thu năm nay" value={formatMoney(overview.revenueThisYear)} />
+            <StatCard
+              label="Phòng chưa thanh toán"
+              value={String(overview.unpaidRoomCount)}
+              hint={`${overview.unpaidInvoiceCount} hóa đơn · ${formatMoney(overview.unpaidAmount)}`}
+              tone={overview.unpaidInvoiceCount > 0 ? 'warn' : 'neutral'}
+            />
+            <StatCard
+              label="Phiếu báo hư hỏng mở"
+              value={String(overview.openTicketCount)}
+              hint="Mới hoặc đang xử lý"
+              tone={overview.openTicketCount > 0 ? 'warn' : 'neutral'}
+            />
+          </div>
+        </Section>
+      )}
 
       <Section title="Lối tắt">
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -345,12 +387,16 @@ export function OwnerOverviewView() {
               icon: <DoorIcon />,
               hint: 'Tạo phòng, khai báo máy giặt, máy lạnh…',
             },
-            {
-              href: '/owner/leases',
-              label: 'Hợp đồng thuê',
-              icon: <ContractIcon />,
-              hint: 'Lọc, tìm kiếm và lập hợp đồng mới.',
-            },
+            ...(!isManager
+              ? [
+                  {
+                    href: '/owner/leases',
+                    label: 'Hợp đồng thuê',
+                    icon: <ContractIcon />,
+                    hint: 'Lọc, tìm kiếm và lập hợp đồng mới.',
+                  },
+                ]
+              : []),
             {
               href: '/owner/invoices',
               label: 'Hóa đơn',

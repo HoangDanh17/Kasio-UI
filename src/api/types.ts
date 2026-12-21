@@ -21,6 +21,7 @@ export type UserResponse = {
   dob: string;
   roleId: string;
   tenantId: string | null;
+  propertyId: string | null;
   roleName: string;
   isActive: boolean;
   createdAt: string;
@@ -158,6 +159,7 @@ export type LeaseResponse = {
   version: number;
   handoverAt: string | null;
   terminatedAt: string | null;
+  passwordSetupToken?: string | null;
   terminationReason: string | null;
   createdAt: string;
   updatedAt: string;
@@ -190,7 +192,6 @@ export type CreatedTenantResponse = {
 export type AssignOwnerPayload = {
   fullName: string;
   email: string;
-  password: string;
   phoneNumber: string;
   address: string;
   gender: Gender;
@@ -279,6 +280,7 @@ export type InvoiceResponse = {
   id: string;
   tenantId: string;
   leaseId: string;
+  meterReadingId: string | null;
   roomId: string;
   roomCode: string;
   renterFullName: string;
@@ -299,9 +301,15 @@ export type InvoiceResponse = {
   waterUnitPrice: number;
   total: number;
   status: InvoiceStatus;
+  unconfirmedReading: boolean;
+  unconfirmedInvoice: boolean;
   dueDate: string;
   note: string | null;
   paymentProofUrl: string | null;
+  paymentProofAmount: number | null;
+  paymentProofTransferredAt: string | null;
+  paymentProofTransactionCode: string | null;
+  paymentProofNote: string | null;
   disputeReason: string | null;
   ownerDisputeResponse: string | null;
   disputeRespondedAt: string | null;
@@ -312,23 +320,62 @@ export type InvoiceResponse = {
 
 export type CreateInvoicePayload = {
   leaseId: string;
-  periodYear: number;
-  periodMonth: number;
+  meterReadingId: string;
   roomRent: number;
-  electricity: number;
-  water: number;
   serviceFee: number;
   otherFee: number;
   dueDate: string;
   note: string | null;
-  electricityUsage?: number;
-  waterUsage?: number;
-  electricityUnitPrice?: number;
-  waterUnitPrice?: number;
-  electricityPreviousReading?: number;
-  electricityCurrentReading?: number;
-  waterPreviousReading?: number;
-  waterCurrentReading?: number;
+};
+
+export type MeterReadingStatus = 'Draft' | 'PendingRenter' | 'Confirmed' | 'Disputed';
+
+export type MeterReadingResponse = {
+  id: string;
+  tenantId: string;
+  leaseId: string;
+  roomId: string;
+  periodYear: number;
+  periodMonth: number;
+  electricityPreviousReading: number;
+  electricityCurrentReading: number;
+  waterPreviousReading: number;
+  waterCurrentReading: number;
+  electricityUsage: number;
+  waterUsage: number;
+  electricityUnitPrice: number;
+  waterUnitPrice: number;
+  electricityPhotoUrl: string | null;
+  waterPhotoUrl: string | null;
+  meterReplaced: boolean;
+  note: string | null;
+  status: MeterReadingStatus;
+  createdAt: string;
+  updatedAt: string;
+  submittedAt: string | null;
+  confirmedAt: string | null;
+  disputeReason: string | null;
+  ownerResponse: string | null;
+  ownerRespondedAt: string | null;
+};
+
+export type SaveMeterReadingPayload = {
+  periodYear: number;
+  periodMonth: number;
+  electricityPreviousReading: number;
+  electricityCurrentReading: number;
+  waterPreviousReading: number;
+  waterCurrentReading: number;
+  electricityUnitPrice: number;
+  waterUnitPrice: number;
+  electricityPhotoUrl: string | null;
+  waterPhotoUrl: string | null;
+  meterReplaced: boolean;
+  note: string | null;
+};
+
+export type CreateMeterReadingPayload = SaveMeterReadingPayload & {
+  leaseId: string;
 };
 
 export type TicketStatus = 'Open' | 'InProgress' | 'Resolved' | 'Closed';
@@ -344,6 +391,7 @@ export type TicketResponse = {
   description: string;
   priority: TicketPriority;
   status: TicketStatus;
+  photoUrls: string[];
   createdAt: string;
   updatedAt: string;
   resolvedAt: string | null;
@@ -367,6 +415,7 @@ export type TicketMessage = {
 export type UploadedFile = {
   key: string;
   url: string;
+  thumbnailUrl?: string | null;
 };
 
 export type CreateTicketPayload = {
@@ -374,6 +423,7 @@ export type CreateTicketPayload = {
   title: string;
   description: string;
   priority: TicketPriority;
+  photoUrls?: string[];
 };
 
 export type MonthlyRevenuePoint = {
@@ -418,8 +468,328 @@ export type PlatformTenantDetail = {
   id: string;
   name: string;
   status: TenantStatus;
+  statusReason: string | null;
   createdAt: string;
   ownerName: string | null;
   ownerEmail: string | null;
+  autoApprove: boolean;
   properties: PlatformTenantProperty[];
+};
+
+export type ListingStatus = 'PendingReview' | 'Published' | 'Rejected' | 'Closed';
+export type ListingRevisionStatus = 'PendingReview' | 'Approved' | 'Rejected';
+
+export type ListingPhotoResponse = {
+  id: string;
+  url: string;
+  isCover: boolean;
+  sortOrder: number;
+};
+
+export type ListingRevisionResponse = {
+  id: string;
+  revisionNo: number;
+  title: string;
+  description: string;
+  rent: number;
+  deposit: number;
+  area: number;
+  addressHidden: boolean;
+  amenities: string[];
+  photos: ListingPhotoResponse[];
+  status: ListingRevisionStatus;
+  rejectReason: string | null;
+  createdAt: string;
+};
+
+export type ListingResponse = {
+  id: string;
+  tenantId: string;
+  roomId: string;
+  propertyId: string;
+  status: ListingStatus;
+  current: ListingRevisionResponse | null;
+  pending: ListingRevisionResponse | null;
+  createdAt: string;
+  updatedAt: string;
+  closedAt: string | null;
+};
+
+export type PlatformListingResponse = {
+  id: string;
+  tenantId: string;
+  tenantName: string;
+  tenantAutoApprove: boolean;
+  roomId: string;
+  roomCode: string;
+  propertyId: string;
+  propertyName: string;
+  status: ListingStatus;
+  createdByFullName: string;
+  createdByEmail: string;
+  current: ListingRevisionResponse | null;
+  pending: ListingRevisionResponse | null;
+  createdAt: string;
+  updatedAt: string;
+  closedAt: string | null;
+};
+
+export type ListingPhotoPayload = {
+  url: string;
+  isCover: boolean;
+};
+
+export type CreateListingPayload = {
+  roomId: string;
+  title: string;
+  description: string;
+  rent: number;
+  deposit: number;
+  area: number;
+  addressHidden: boolean;
+  amenities: string[];
+  photos: ListingPhotoPayload[];
+};
+
+export type UpdateListingPayload = Omit<CreateListingPayload, 'roomId'>;
+
+export type MarketplaceListingSummary = {
+  id: string;
+  roomId: string;
+  title: string;
+  rent: number;
+  deposit: number;
+  area: number;
+  propertyName: string;
+  province: string;
+  ward: string;
+  address: string | null;
+  coverPhotoUrl: string | null;
+  amenities: string[];
+  publishedAt: string;
+};
+
+export type MarketplaceListingDetail = MarketplaceListingSummary & {
+  description: string;
+  addressHidden: boolean;
+  photos: string[];
+};
+
+export type CreateViewingRequestPayload = {
+  name: string;
+  phone: string;
+  message: string | null;
+  desiredAt: string | null;
+};
+
+export type ViewingRequestStatus =
+  | 'New'
+  | 'Contacted'
+  | 'Scheduled'
+  | 'Completed'
+  | 'Closed'
+  | 'Cancelled';
+
+export type ViewingRequestResponse = {
+  id: string;
+  listingId: string;
+  listingTitle: string;
+  seekerName: string;
+  seekerPhone: string;
+  message: string | null;
+  desiredAt: string | null;
+  status: ViewingRequestStatus;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type NotificationResponse = {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  link: string | null;
+  isRead: boolean;
+  createdAt: string;
+  readAt: string | null;
+};
+
+export type UnreadNotificationCount = {
+  count: number;
+};
+
+export type PlatformPropertyPerson = {
+  userId: string;
+  fullName: string;
+  email: string;
+  phoneNumber: string;
+};
+
+export type PlatformPropertyRoom = {
+  roomId: string;
+  code: string;
+  status: RoomStatus;
+  rent: number;
+  deposit: number;
+  area: number;
+};
+
+export type PlatformPropertyOverview = {
+  propertyId: string;
+  tenantId: string;
+  tenantName: string;
+  tenantStatus: TenantStatus;
+  owner: PlatformPropertyPerson | null;
+  representatives: PlatformPropertyPerson[];
+  name: string;
+  address: string;
+  province: string;
+  ward: string;
+  status: PropertyStatus;
+  amenities: string[];
+  rules: string | null;
+  notes: string | null;
+  rooms: PlatformPropertyRoom[];
+  roomCount: number;
+  occupiedRoomCount: number;
+  updatedAt: string;
+};
+
+export type ConditionReportType = 'CheckIn' | 'CheckOut';
+export type ConditionReportStatus = 'Draft' | 'PendingRenter' | 'Disputed' | 'Locked';
+export type ConditionLevel = 'Good' | 'Average' | 'Damaged';
+
+export type ConditionReportPhoto = {
+  id: string;
+  url: string;
+  uploadedAt: string;
+  uploadedByUserId: string;
+};
+
+export type ConditionReportItem = {
+  id: string;
+  area: string;
+  condition: ConditionLevel;
+  note: string | null;
+  sortOrder: number;
+  photos: ConditionReportPhoto[];
+};
+
+export type ConditionReportResponse = {
+  id: string;
+  tenantId: string;
+  leaseId: string;
+  roomId: string;
+  type: ConditionReportType;
+  status: ConditionReportStatus;
+  note: string | null;
+  items: ConditionReportItem[];
+  createdByUserId: string;
+  createdAt: string;
+  updatedAt: string;
+  submittedAt: string | null;
+  disputedAt: string | null;
+  lockedAt: string | null;
+  renterDisputeReason: string | null;
+  unconfirmedCheckout: boolean;
+  addendumNote: string | null;
+  addendumPhotoUrls: string[];
+  addendumAt: string | null;
+  addendumByUserId: string | null;
+};
+
+export type ConditionItemPayload = {
+  area: string;
+  condition: ConditionLevel;
+  note: string | null;
+  photoUrls: string[];
+};
+
+export type AuditLogResponse = {
+  id: string;
+  eventType: string;
+  entityType: string;
+  entityId: string | null;
+  tenantId: string | null;
+  tenantName: string | null;
+  actorUserId: string | null;
+  actorName: string | null;
+  actorRole: string | null;
+  result: string;
+  recordedAtUtc: string;
+};
+
+
+export type OccupantRole = 'Representative' | 'CoOccupant' | 'Minor';
+
+export type OccupantResponse = {
+  id: string;
+  leaseId: string;
+  fullName: string;
+  dob: string;
+  idNumber: string | null;
+  phone: string | null;
+  role: OccupantRole;
+  guardianNote: string | null;
+  hasCccdFront: boolean;
+  hasCccdBack: boolean;
+  documentStatus: 'Active' | 'Archived';
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CreateOccupantPayload = {
+  fullName: string;
+  dob: string;
+  idNumber?: string | null;
+  phone?: string | null;
+  role: OccupantRole;
+  guardianNote?: string | null;
+};
+
+export type SubmitInvoicePaymentPayload = {
+  proofUrl?: string | null;
+  proofAmount?: number | null;
+  transferredAt?: string | null;
+  transactionCode?: string | null;
+  note?: string | null;
+};
+
+export type StaffInvitationPayload = {
+  fullName: string;
+  email: string;
+  phoneNumber: string;
+  propertyId: string;
+};
+
+export type PasswordSetupInfo = {
+  fullName: string;
+  email: string;
+  expiresAt: string;
+};
+
+export type StaffInvitationInfo = {
+  fullName: string;
+  email: string;
+  phoneNumber: string;
+  propertyId: string;
+  roleId: string;
+  expiresAt: string;
+};
+
+export type AcceptStaffInvitationPayload = {
+  token: string;
+  password: string;
+  address: string;
+  gender: Gender;
+  dob: string;
+};
+
+export type LeasePdfVerification = {
+  leaseId: string;
+  expectedHash: string;
+  actualHash: string;
+  hashValid: boolean;
+  fileName: string;
 };

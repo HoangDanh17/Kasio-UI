@@ -16,6 +16,7 @@ import {
 } from '@/components/ui';
 import { PermissionMatrix } from '@/views/PermissionMatrix';
 import { roleLabel } from '@/lib/roles';
+import { cn } from '@/lib/utils';
 
 export function StaffPermissionsView({ userId }: { userId: string }) {
   const { has } = useAuth();
@@ -49,10 +50,10 @@ export function StaffPermissionsView({ userId }: { userId: string }) {
         }
         actions={
           <Link
-            className={buttonVariants({
-              variant: 'outline',
-              className: 'h-10 px-4 text-[13.5px] font-semibold',
-            })}
+            className={cn(
+              buttonVariants({ variant: 'outline' }),
+              'h-10 border-rail bg-rail px-4 text-[13.5px] font-semibold text-white hover:bg-[#1a2620] hover:text-white',
+            )}
             href="/owner/staff"
           >
             <ArrowLeftIcon className="size-4" />
@@ -68,7 +69,7 @@ export function StaffPermissionsView({ userId }: { userId: string }) {
       {user ? (
         <Section
           title="Quyền hiệu lực"
-          description="Quyền theo vai trò được áp dụng mặc định. Chỉ các quyền được bật mới hiển thị."
+          description="Mặc định quyền theo vai trò. Chọn Cho phép hoặc Từ chối để ghi đè riêng tài khoản này; chọn Mặc định để quay về vai trò."
           actions={
             <Badge tone={user.isActive ? 'ok' : 'off'}>
               {user.isActive ? 'Hoạt động' : 'Đã khóa'}

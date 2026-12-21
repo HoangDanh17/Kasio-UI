@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CalendarDays, ChevronDown, Search } from 'lucide-react';
+import { Spinner } from '@/components/ui/spinner';
 import { vi } from 'react-day-picker/locale';
 import { cn } from '@/lib/utils';
 import { formatDateOnly, normalizeSearch, toDateInput } from '@/lib/format';
@@ -23,26 +24,51 @@ import { Calendar } from '@/components/ui/calendar';
 export { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 
 type ButtonProps = Omit<React.ComponentProps<typeof ShadcnButton>, 'variant'> & {
-  variant?: 'primary' | 'ghost' | 'danger';
+  variant?: 'primary' | 'ghost' | 'danger' | 'edit' | 'create' | 'back';
   icon?: ReactNode;
+  loading?: boolean;
 };
 
-export function Button({ variant = 'primary', icon, className, children, ...rest }: ButtonProps) {
-  const shadcnVariant = variant === 'primary' ? 'default' : variant === 'ghost' ? 'outline' : 'destructive';
+export function Button({
+  variant = 'primary',
+  icon,
+  loading = false,
+  className,
+  children,
+  disabled,
+  ...rest
+}: ButtonProps) {
+  const shadcnVariant =
+    variant === 'primary' || variant === 'create'
+      ? 'default'
+      : variant === 'ghost' || variant === 'edit' || variant === 'back'
+        ? 'outline'
+        : 'destructive';
 
   return (
     <ShadcnButton
       variant={shadcnVariant}
       className={cn(
         'h-9 gap-2 px-3.5 text-[13px] font-semibold',
-        variant === 'primary' && 'shadow-sm',
-        variant === 'ghost' && 'border-line-strong bg-surface text-ink hover:bg-surface-alt',
+        variant === 'primary' &&
+          'shadow-sm disabled:bg-[#6f9b8b] disabled:text-white disabled:opacity-100',
+        variant === 'create' && 'bg-info text-white hover:bg-[#1d4a8c]',
+        variant === 'ghost' && 'border-line-strong bg-surface-alt text-ink hover:bg-muted',
+        variant === 'edit' &&
+          'border-[#e5b979] bg-[#fdf1df] text-[#8a5310] hover:bg-[#fbe6c8]',
+        variant === 'back' && 'border-rail bg-rail text-white hover:bg-[#1a2620]',
         variant === 'danger' && 'bg-danger text-white hover:bg-[#8a2a24]',
         className,
       )}
+      aria-busy={loading || undefined}
+      disabled={disabled || loading}
       {...rest}
     >
-      {icon ? <span className="inline-flex">{icon}</span> : null}
+      {loading ? (
+        <Spinner className="size-4" />
+      ) : icon ? (
+        <span className="inline-flex">{icon}</span>
+      ) : null}
       {children}
     </ShadcnButton>
   );
@@ -506,7 +532,7 @@ export function Field({ id, label, hint, error, required, className, children }:
         className,
       )}
     >
-      <Label htmlFor={id} className="text-ink-soft text-xs font-semibold">
+      <Label htmlFor={id} className="text-ink-soft text-[13px] font-semibold">
         {label}
         {required ? (
           <span className="text-danger ml-1" aria-hidden="true">
@@ -541,7 +567,7 @@ export function PageHeader({
         <h1 className="text-[clamp(23px,2vw,28px)] leading-tight font-bold tracking-[-0.03em]">{title}</h1>
         {description ? <p className="text-ink-muted mt-1.5 max-w-[68ch]">{description}</p> : null}
       </div>
-      {actions ? <div className="flex shrink-0 gap-2.5">{actions}</div> : null}
+      {actions ? <div className="flex flex-wrap gap-2.5">{actions}</div> : null}
     </header>
   );
 }
@@ -561,10 +587,10 @@ export function Section({
     <section className="border-line bg-surface mb-4 rounded-2xl border p-4 shadow-[0_1px_2px_rgba(19,25,22,0.04)] lg:p-5">
       <header className="mb-4 flex flex-col gap-2.5 lg:flex-row lg:items-start lg:justify-between lg:gap-6">
         <div>
-          <h2 className="text-[16.5px] font-semibold tracking-[-0.01em]">{title}</h2>
+          <h2 className="text-[18px] font-semibold tracking-[-0.01em]">{title}</h2>
           {description ? <p className="text-ink-muted mt-1 text-[13px]">{description}</p> : null}
         </div>
-        {actions ? <div className="flex gap-2">{actions}</div> : null}
+        {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
       </header>
       {children}
     </section>
@@ -584,13 +610,13 @@ export function Badge({
     <ShadcnBadge
       variant="outline"
       className={cn(
-        'inline-flex h-5 gap-1.5 px-2 py-0.5 text-[11.5px] font-semibold',
-        tone === 'neutral' && 'border-line bg-surface-alt text-ink-soft',
-        tone === 'ok' && 'border-[#b7dcc9] bg-success-soft text-success',
-        tone === 'warn' && 'border-[#ecd6a9] bg-warn-soft text-warn',
-        tone === 'off' && 'border-line bg-muted text-ink-muted',
-        tone === 'info' && 'border-[#c6d7f0] bg-info-soft text-info',
-        tone === 'danger' && 'border-[#e8c2bd] bg-danger-soft text-danger',
+        'inline-flex h-5 shrink-0 gap-1.5 border px-2 py-0.5 text-[11.5px] font-semibold shadow-[0_1px_1px_rgba(19,25,22,0.04)]',
+        tone === 'neutral' && 'border-line-strong bg-surface-alt text-ink-soft',
+        tone === 'ok' && 'border-[#8fc7a9] bg-success-soft text-success',
+        tone === 'warn' && 'border-[#d9b871] bg-warn-soft text-warn',
+        tone === 'off' && 'border-line-strong bg-muted text-ink-muted',
+        tone === 'info' && 'border-[#9dbde8] bg-info-soft text-info',
+        tone === 'danger' && 'border-[#d99a93] bg-danger-soft text-danger',
         className,
       )}
     >
@@ -626,7 +652,7 @@ export function ErrorNote({ message, onRetry }: { message: string; onRetry?: () 
 export function Loading({ label = 'Đang tải dữ liệu…' }: { label?: string }) {
   return (
     <div className="text-ink-muted flex items-center gap-2.5 py-4" role="status">
-      <span className="bg-brand h-2 w-2 animate-pulse rounded-full" aria-hidden="true" />
+      <Spinner className="text-brand size-4" />
       {label}
     </div>
   );
@@ -647,32 +673,6 @@ export function NoAccess() {
       <p className="mb-1.5 text-xl font-semibold">Không đủ quyền</p>
       <p className="text-ink-muted">Tài khoản của bạn không có quyền cho màn hình này.</p>
     </div>
-  );
-}
-
-export function CopyButton({ value, label = 'Sao chép' }: { value: string; label?: string }) {
-  const [copied, setCopied] = useState(false);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      setCopied(false);
-    }
-  }
-
-  return (
-    <button
-      type="button"
-      className="text-brand inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-xs hover:underline hover:underline-offset-[3px]"
-      onClick={() => void copy()}
-      title={label}
-    >
-      {copied ? <CheckIcon /> : <CopyIcon />}
-      <span>{copied ? 'Đã chép' : label}</span>
-    </button>
   );
 }
 
@@ -713,15 +713,6 @@ export function UsersIcon({ className }: IconProps) {
       <circle cx="9" cy="8" r="3.2" />
       <path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6S13.9 16 14.5 19" />
       <path d="M16 6.2a3 3 0 0 1 0 5.6M17.5 14.8c1.7.5 2.7 1.9 3 4.2" />
-    </g>,
-  );
-}
-
-export function ShieldIcon({ className }: IconProps) {
-  return svg(
-    <g className={className}>
-      <path d="M12 3.5 19 6v5.5c0 4-2.9 7.3-7 9-4.1-1.7-7-5-7-9V6l7-2.5Z" />
-      <path d="m9 12 2 2 4-4" />
     </g>,
   );
 }
@@ -774,14 +765,6 @@ export function CopyIcon({ className }: IconProps) {
     <g className={className}>
       <rect x="9" y="9" width="11" height="11" rx="2" />
       <path d="M15 5.5A1.5 1.5 0 0 0 13.5 4H6a2 2 0 0 0-2 2v7.5A1.5 1.5 0 0 0 5.5 15" />
-    </g>,
-  );
-}
-
-export function CheckIcon({ className }: IconProps) {
-  return svg(
-    <g className={className}>
-      <path d="m5 12.5 4.5 4.5L19 7" />
     </g>,
   );
 }

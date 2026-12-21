@@ -1,5 +1,6 @@
 import type { Gender } from '@/api/types';
 import { fieldError, type FieldErrors } from '@/api/client';
+import { latestBirthDate } from '@/lib/format';
 import { DateInput, Field, Input, SimpleSelect } from './ui';
 
 export type RenterDraft = {
@@ -107,11 +108,18 @@ export function RenterFields({ idPrefix, draft, errors, onChange }: RenterFields
         />
       </Field>
 
-      <Field id={id('dob')} label="Ngày sinh" required error={error('RenterDob')}>
+      <Field
+        id={id('dob')}
+        label="Ngày sinh"
+        hint="Người thuê phải đủ 18 tuổi trở lên."
+        required
+        error={error('RenterDob')}
+      >
         <DateInput
           id={id('dob')}
           value={draft.dob}
           onChange={(event) => onChange({ dob: event.target.value })}
+          max={latestBirthDate()}
         />
       </Field>
 

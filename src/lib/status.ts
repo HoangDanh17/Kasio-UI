@@ -3,11 +3,16 @@ import type {
   LeaseStatus,
   LeaseTemplateScope,
   LeaseTemplateStatus,
+  ConditionLevel,
+  ConditionReportStatus,
+  ListingStatus,
+  MeterReadingStatus,
   PropertyStatus,
   RoomStatus,
   TenantStatus,
   TicketPriority,
   TicketStatus,
+  ViewingRequestStatus,
 } from '@/api/types';
 
 export type Tone = 'neutral' | 'ok' | 'warn' | 'off' | 'info' | 'danger';
@@ -25,12 +30,16 @@ export const LEASE_STATUS: Record<LeaseStatus, StatusMeta> = {
 
 export const LEASE_STATUS_OPTIONS = (
   Object.keys(LEASE_STATUS) as LeaseStatus[]
-).map((value) => ({ value, label: LEASE_STATUS[value].label }));
+).map((value) => ({
+  value,
+  label: LEASE_STATUS[value].label,
+  tone: LEASE_STATUS[value].tone,
+}));
 
 export const ROOM_STATUS: Record<RoomStatus, StatusMeta> = {
   Vacant: { label: 'Trống', tone: 'ok' },
-  Reserved: { label: 'Đã giữ chỗ', tone: 'info' },
-  Occupied: { label: 'Đang thuê', tone: 'ok' },
+  Reserved: { label: 'Đã giữ chỗ', tone: 'warn' },
+  Occupied: { label: 'Đang thuê', tone: 'info' },
   Ending: { label: 'Sắp trả phòng', tone: 'warn' },
   Maintenance: { label: 'Bảo trì', tone: 'danger' },
 };
@@ -72,8 +81,6 @@ export const PROPERTY_STATUS: Record<PropertyStatus, StatusMeta> = {
   Archived: { label: 'Lưu trữ', tone: 'off' },
 };
 
-export const GENDER_LABELS = ['Nam', 'Nữ'];
-
 export const INVOICE_STATUS: Record<InvoiceStatus, StatusMeta> = {
   PendingRenterConfirmation: { label: 'Chờ người thuê xác nhận', tone: 'warn' },
   Issued: { label: 'Chưa thanh toán', tone: 'info' },
@@ -86,7 +93,18 @@ export const INVOICE_STATUS: Record<InvoiceStatus, StatusMeta> = {
 
 export const INVOICE_STATUS_OPTIONS = (
   Object.keys(INVOICE_STATUS) as InvoiceStatus[]
-).map((value) => ({ value, label: INVOICE_STATUS[value].label }));
+).map((value) => ({
+  value,
+  label: INVOICE_STATUS[value].label,
+  tone: INVOICE_STATUS[value].tone,
+}));
+
+export const METER_READING_STATUS: Record<MeterReadingStatus, StatusMeta> = {
+  Draft: { label: 'Nháp', tone: 'neutral' },
+  PendingRenter: { label: 'Chờ người thuê xác nhận', tone: 'warn' },
+  Confirmed: { label: 'Đã xác nhận', tone: 'ok' },
+  Disputed: { label: 'Người thuê phản hồi', tone: 'danger' },
+};
 
 export const TICKET_STATUS: Record<TicketStatus, StatusMeta> = {
   Open: { label: 'Mới', tone: 'danger' },
@@ -97,7 +115,11 @@ export const TICKET_STATUS: Record<TicketStatus, StatusMeta> = {
 
 export const TICKET_STATUS_OPTIONS = (
   Object.keys(TICKET_STATUS) as TicketStatus[]
-).map((value) => ({ value, label: TICKET_STATUS[value].label }));
+).map((value) => ({
+  value,
+  label: TICKET_STATUS[value].label,
+  tone: TICKET_STATUS[value].tone,
+}));
 
 export const TICKET_PRIORITY: Record<TicketPriority, StatusMeta> = {
   Low: { label: 'Thấp', tone: 'off' },
@@ -121,5 +143,60 @@ export function ticketStatusOptions(current: TicketStatus) {
   return TICKET_TRANSITIONS[current].map((value) => ({
     value,
     label: TICKET_STATUS[value].label,
+    tone: TICKET_STATUS[value].tone,
   }));
 }
+
+export const CONDITION_REPORT_STATUS: Record<ConditionReportStatus, StatusMeta> = {
+  Draft: { label: 'Nháp', tone: 'neutral' },
+  PendingRenter: { label: 'Chờ người thuê xác nhận', tone: 'warn' },
+  Disputed: { label: 'Người thuê phản hồi', tone: 'danger' },
+  Locked: { label: 'Đã khóa', tone: 'ok' },
+};
+
+export const CONDITION_LEVEL: Record<ConditionLevel, StatusMeta> = {
+  Good: { label: 'Tốt', tone: 'ok' },
+  Average: { label: 'Trung bình', tone: 'warn' },
+  Damaged: { label: 'Hư hỏng', tone: 'danger' },
+};
+
+export const CONDITION_LEVEL_OPTIONS = (
+  Object.keys(CONDITION_LEVEL) as ConditionLevel[]
+).map((value) => ({ value, label: CONDITION_LEVEL[value].label }));
+
+export const CONDITION_REPORT_TYPE: Record<'CheckIn' | 'CheckOut', string> = {
+  CheckIn: 'Check-in',
+  CheckOut: 'Check-out',
+};
+
+export const LISTING_STATUS: Record<ListingStatus, StatusMeta> = {
+  PendingReview: { label: 'Chờ duyệt', tone: 'warn' },
+  Published: { label: 'Đang hiển thị', tone: 'ok' },
+  Rejected: { label: 'Bị từ chối', tone: 'danger' },
+  Closed: { label: 'Đã gỡ', tone: 'off' },
+};
+
+export const LISTING_STATUS_OPTIONS = (
+  Object.keys(LISTING_STATUS) as ListingStatus[]
+).map((value) => ({
+  value,
+  label: LISTING_STATUS[value].label,
+  tone: LISTING_STATUS[value].tone,
+}));
+
+export const VIEWING_STATUS: Record<ViewingRequestStatus, StatusMeta> = {
+  New: { label: 'Mới', tone: 'warn' },
+  Contacted: { label: 'Đã liên hệ', tone: 'info' },
+  Scheduled: { label: 'Đã hẹn', tone: 'ok' },
+  Completed: { label: 'Đã xem', tone: 'ok' },
+  Closed: { label: 'Đã đóng', tone: 'off' },
+  Cancelled: { label: 'Đã hủy', tone: 'danger' },
+};
+
+export const VIEWING_STATUS_OPTIONS = (
+  Object.keys(VIEWING_STATUS) as ViewingRequestStatus[]
+).map((value) => ({
+  value,
+  label: VIEWING_STATUS[value].label,
+  tone: VIEWING_STATUS[value].tone,
+}));

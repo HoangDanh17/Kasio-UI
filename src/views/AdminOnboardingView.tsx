@@ -7,11 +7,11 @@ import Link from 'next/link';
 import { ApiError, api, fieldError, messageOf } from '@/api/client';
 import type { CreateTenantPayload, CreatedTenantResponse } from '@/api/types';
 import { PersonFields, emptyPerson, personToPayload, type PersonDraft } from '@/components/PersonFields';
+import { FormError } from '@/components/FormError';
 import { VietnamAddressFields } from '@/components/VietnamAddressFields';
 import {
   ArrowRightIcon,
   Button,
-  ErrorNote,
   Field,
   Input,
   PageHeader,
@@ -19,7 +19,8 @@ import {
   Section,
   Textarea,
 } from '@/components/ui';
-import { formatDateTime, splitList } from '@/lib/format';
+import { formatDateOnly, formatDateTime, isAtLeastAge, splitList } from '@/lib/format';
+import { notify } from '@/lib/toast';
 
 export function AdminOnboardingView() {
   const [tenantName, setTenantName] = useState('');
@@ -41,6 +42,12 @@ export function AdminOnboardingView() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    if (!isAtLeastAge(owner.dob)) {
+      setError(new ApiError(400, 'Chủ trọ phải đủ 18 tuổi trở lên.'));
+      return;
+    }
+
     setBusy(true);
     setError(null);
 
@@ -64,6 +71,9 @@ export function AdminOnboardingView() {
         body: JSON.stringify(payload),
       });
       setResult(created);
+      notify.created('Đã tạo nhà trọ và gửi email tạo mật khẩu', {
+        description: `${tenantName.trim()} · ${owner.email.trim()}`,
+      });
     } catch (submitError) {
       setError(submitError);
     } finally {
@@ -87,11 +97,25 @@ export function AdminOnboardingView() {
   }
 
   if (result) {
+    const propertyAddress = [property.address, property.ward, property.province]
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .join(', ');
+    const amenities = splitList(property.amenities);
+    const rules = property.rules.trim();
+    const notes = property.notes.trim();
+    const ownerName = owner.fullName.trim();
+    const ownerEmail = owner.email.trim();
+    const ownerPhone = owner.phoneNumber.trim();
+    const ownerAddress = owner.address.trim();
+    const ownerGender = Number(owner.gender) === 1 ? 'Nữ' : 'Nam';
+    const ownerDob = owner.dob ? formatDateOnly(owner.dob) : '—';
+
     return (
       <>
         <PageHeader
           title="Nhà trọ đã được tạo"
-          description={`Tạo lúc ${formatDateTime(result.createdAt)}. Chủ trọ có thể đăng nhập ngay bằng email và mật khẩu đã nhập.`}
+          description={`Tạo lúc ${formatDateTime(result.createdAt)}. Email hướng dẫn tạo mật khẩu đã gửi tới ${ownerEmail}.`}
           actions={
             <div className="flex flex-wrap gap-2">
               <Link className={buttonVariants({ variant: 'outline', className: 'h-10 px-4 text-[13.5px] font-semibold' })} href="/admin/tenants">
@@ -104,25 +128,65 @@ export function AdminOnboardingView() {
           }
         />
 
-        <Section title="Thông tin nhà trọ" description="Chủ trọ đăng nhập bằng email bên dưới.">
-          <dl className="grid gap-3.5">
+        <Section
+          title="Thông tin nhà trọ"
+          description="Thông tin cơ sở đã lưu và hiển thị cho khách thuê."
+        >
+          <dl className="grid gap-3.5 sm:grid-cols-2">
             {[
-              { label: 'Nhà trọ', value: tenantName },
-              {
-                label: 'Địa chỉ',
-                value: `${property.address}, ${property.ward}, ${property.province}`,
-              },
-              { label: 'Chủ nhà trọ', value: `${owner.fullName} · ${owner.email}` },
+              { label: 'Nhà trọ', value: tenantName.trim() },
               { label: 'Thời điểm tạo', value: formatDateTime(result.createdAt) },
+              { label: 'Địa chỉ', value: propertyAddress, className: 'sm:col-span-2' },
+              {
+                label: 'Tiện ích',
+                value: amenities.length > 0 ? amenities.join(', ') : 'Chưa khai báo',
+                className: 'sm:col-span-2',
+              },
+              {
+                label: 'Nội quy',
+                value: rules || 'Chưa khai báo',
+                className: 'sm:col-span-2',
+              },
+              {
+                label: 'Ghi chú',
+                value: notes || 'Chưa khai báo',
+                className: 'sm:col-span-2',
+              },
             ].map((row) => (
               <div
                 key={row.label}
-                className="grid grid-cols-1 gap-1 lg:grid-cols-[160px_minmax(0,1fr)] lg:items-baseline"
+                className={`border-line rounded-lg border px-3.5 py-3 ${row.className ?? ''}`}
               >
                 <dt className="text-ink-muted text-[11px] font-semibold tracking-[0.08em] uppercase">
                   {row.label}
                 </dt>
-                <dd className="break-words">{row.value}</dd>
+                <dd className="mt-1 font-medium break-words whitespace-pre-line">{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </Section>
+
+        <Section
+          title="Tài khoản chủ trọ"
+          description={`Email kèm liên kết để chủ trọ tự tạo mật khẩu đã được gửi tới ${ownerEmail}.`}
+        >
+          <dl className="grid gap-3.5 sm:grid-cols-2">
+            {[
+              { label: 'Chủ nhà trọ', value: ownerName },
+              { label: 'Email đăng nhập', value: ownerEmail },
+              { label: 'Số điện thoại', value: ownerPhone },
+              { label: 'Giới tính', value: ownerGender },
+              { label: 'Ngày sinh', value: ownerDob },
+              { label: 'Địa chỉ liên hệ', value: ownerAddress, className: 'sm:col-span-2' },
+            ].map((row) => (
+              <div
+                key={row.label}
+                className={`border-line rounded-lg border px-3.5 py-3 ${row.className ?? ''}`}
+              >
+                <dt className="text-ink-muted text-[11px] font-semibold tracking-[0.08em] uppercase">
+                  {row.label}
+                </dt>
+                <dd className="mt-1 font-medium break-words whitespace-pre-line">{row.value}</dd>
               </div>
             ))}
           </dl>
@@ -135,20 +199,10 @@ export function AdminOnboardingView() {
     <>
       <PageHeader
         title="Tạo nhà trọ"
-        description="Tạo nhà trọ, cơ sở đầu tiên và tài khoản chủ trọ trong một lần gửi. Không có bước thứ hai."
+        description="Tạo nhà trọ, cơ sở đầu tiên và tài khoản chủ trọ. Chủ trọ sẽ nhận email để tự tạo mật khẩu."
       />
 
       <form className="flex flex-col gap-1" onSubmit={submit} noValidate>
-        {error ? (
-          <ErrorNote
-            message={
-              hasFieldErrors
-                ? 'Một số trường chưa hợp lệ. Kiểm tra các ô được đánh dấu.'
-                : messageOf(error)
-            }
-          />
-        ) : null}
-
         <Section
           title="Nhà trọ & vị trí"
           description="Chỉ cần tên nhà trọ và địa chỉ. Tỉnh/phường được chọn từ danh mục hành chính Việt Nam."
@@ -234,7 +288,7 @@ export function AdminOnboardingView() {
 
         <Section
           title="Tài khoản chủ trọ"
-          description="Chủ trọ dùng email này để đăng nhập. Mật khẩu nên được đổi sau lần đầu."
+          description="Chủ trọ sẽ nhận email để tự tạo mật khẩu đăng nhập sau khi nhà trọ được tạo."
         >
           <PersonFields
             idPrefix="owner"
@@ -245,8 +299,34 @@ export function AdminOnboardingView() {
           />
         </Section>
 
+        <FormError
+          error={error}
+          message={hasFieldErrors ? 'Kiểm tra lại thông tin nhà trọ và chủ trọ.' : undefined}
+          labels={{
+            TenantName: 'Tên nhà trọ',
+            'Property.Address': 'Địa chỉ cơ sở',
+            'Property.Province': 'Tỉnh/Thành phố',
+            'Property.Ward': 'Phường/Xã',
+            'Property.Amenities': 'Tiện ích',
+            'Property.Rules': 'Nội quy',
+            'Property.Notes': 'Ghi chú',
+            'Owner.FullName': 'Họ tên chủ trọ',
+            'Owner.Email': 'Email chủ trọ',
+            'Owner.Password': 'Mật khẩu',
+            'Owner.PhoneNumber': 'Số điện thoại',
+            'Owner.Address': 'Địa chỉ liên hệ',
+            'Owner.Dob': 'Ngày sinh',
+            'Owner.Gender': 'Giới tính',
+          }}
+        />
+
         <div className="flex flex-col items-start gap-2 pt-1.5 lg:flex-row lg:items-center lg:gap-4">
-          <Button type="submit" disabled={busy} icon={<ArrowRightIcon />}>
+          <Button
+            type="submit"
+            loading={busy}
+            disabled={!tenantName.trim()}
+            icon={<ArrowRightIcon />}
+          >
             {busy ? 'Đang tạo…' : 'Tạo nhà trọ'}
           </Button>
           <p className="text-ink-muted text-xs">

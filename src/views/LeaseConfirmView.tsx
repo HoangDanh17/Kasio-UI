@@ -2,9 +2,10 @@
 
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { buttonVariants } from '@/components/ui/button';
 import { api, messageOf } from '@/api/client';
+import { notify } from '@/lib/toast';
 import type { LeaseResponse } from '@/api/types';
 import { homePathFor, useAuth } from '@/auth/AuthProvider';
 import {
@@ -19,6 +20,7 @@ import { LEASE_STATUS } from '@/lib/status';
 
 export function LeaseConfirmView() {
   const params = useSearchParams();
+  const router = useRouter();
   const token = params.get('token') ?? '';
   const { status, user } = useAuth();
   const [busy, setBusy] = useState(false);
@@ -36,9 +38,17 @@ export function LeaseConfirmView() {
         { method: 'POST', body: JSON.stringify({ token }) },
         { auth: false },
       );
+      notify.created('Đã xác nhận hợp đồng');
+      if (confirmed.passwordSetupToken) {
+        router.replace(
+          `/set-password?token=${encodeURIComponent(confirmed.passwordSetupToken)}`,
+        );
+        return;
+      }
       setLease(confirmed);
     } catch (submitError) {
       setError(submitError);
+      notify.error(messageOf(submitError));
     } finally {
       setBusy(false);
     }
@@ -57,7 +67,7 @@ export function LeaseConfirmView() {
         description={
           lease
             ? 'Hợp đồng đã chuyển sang trạng thái đang hiệu lực. Phòng được ghi nhận đang thuê.'
-            : 'Mở link trong email của chủ trọ và xác nhận. Tài khoản khách thuê sẽ đăng nhập bằng OTP.'
+            : 'Mở link trong email của chủ trọ và xác nhận. Sau khi xác nhận, bạn sẽ tạo mật khẩu đăng nhập.'
         }
       />
 
@@ -113,7 +123,7 @@ export function LeaseConfirmView() {
               {status === 'authenticated' ? 'Vào Kasio' : 'Đăng nhập'}
             </Link>
             <p className="text-ink-muted text-xs">
-              Đăng nhập bằng email người thuê và mã OTP gửi tới hộp thư đó.
+              Đăng nhập bằng email người thuê và mật khẩu vừa tạo, hoặc dùng mã OTP gửi tới hộp thư.
             </p>
           </div>
         </>
@@ -124,8 +134,8 @@ export function LeaseConfirmView() {
             description="Bằng cách xác nhận, bạn đồng ý với nội dung hợp đồng trong email. Tài khoản khách thuê sẽ được tạo hoặc liên kết với email này."
           >
             <p className="text-ink-muted text-[13px] leading-relaxed">
-              Không cần tạo mật khẩu. Sau khi xác nhận, quay lại trang đăng nhập, chọn
-              <strong> Khách thuê</strong> và nhận mã OTP qua email.
+              Sau khi xác nhận, bạn sẽ được chuyển đến bước tạo mật khẩu đăng nhập. Chỉ cần nhập
+              mật khẩu và nhập lại mật khẩu để hoàn tất.
             </p>
           </Section>
 

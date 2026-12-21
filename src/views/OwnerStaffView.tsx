@@ -1,18 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { LockKeyholeIcon, LockOpenIcon, ShieldCheckIcon, XIcon } from 'lucide-react';
+import { LockKeyholeIcon, LockOpenIcon, SearchIcon, ShieldCheckIcon, XIcon } from 'lucide-react';
 import Link from 'next/link';
 import { ApiError, api, messageOf } from '@/api/client';
 import { buttonVariants } from '@/components/ui/button';
-import type { PagedResponse, RoleResponse, UserResponse } from '@/api/types';
+import type { PagedResponse, PropertyResponse, RoleResponse, UserResponse } from '@/api/types';
 import { useAuth } from '@/auth/AuthProvider';
-import {
-  emptyPerson,
-  PersonFields,
-  personToPayload,
-  type PersonDraft,
-} from '@/components/PersonFields';
 import {
   Badge,
   Button,
@@ -22,6 +16,7 @@ import {
   Field,
   Input,
   Loading,
+  Pager,
   SimpleSelect,
   PageHeader,
   PlusIcon,
@@ -33,19 +28,27 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui';
+import { FormError } from '@/components/FormError';
 import { formatDate } from '@/lib/format';
 import { roleLabel } from '@/lib/roles';
+import { notify } from '@/lib/toast';
 
 export function OwnerStaffView() {
   const { user: me, has } = useAuth();
   const [users, setUsers] = useState<UserResponse[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [roles, setRoles] = useState<RoleResponse[]>([]);
+  const [properties, setProperties] = useState<PropertyResponse[]>([]);
+  const [search, setSearch] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const [showForm, setShowForm] = useState(false);
-  const [draft, setDraft] = useState<PersonDraft>(emptyPerson);
-  const [roleId, setRoleId] = useState('');
+  const [inviteFullName, setInviteFullName] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [invitePhone, setInvitePhone] = useState('');
+  const [propertyId, setPropertyId] = useState('');
   const [formError, setFormError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -62,26 +65,45 @@ export function OwnerStaffView() {
     setError(null);
 
     try {
-      const [page, roleList] = await Promise.all([
-        api<PagedResponse<UserResponse>>('/api/users?page=1&pageSize=100'),
+      const query = new URLSearchParams({
+        page: String(page),
+        pageSize: '10',
+      });
+      if (appliedSearch) query.set('search', appliedSearch);
+
+      const [result, roleList, propertyList] = await Promise.all([
+        api<PagedResponse<UserResponse>>(`/api/users?${query.toString()}`),
         api<RoleResponse[]>('/api/roles'),
+        api<PropertyResponse[]>('/api/properties'),
       ]);
 
-      setUsers(page.items);
-      setTotalCount(page.totalCount);
+      setUsers(result.items);
+      setTotalCount(result.totalCount);
       setRoles(roleList);
+      setProperties(propertyList);
     } catch (loadError) {
       setError(loadError);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [appliedSearch, page]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const assignableRoles = roles.filter((role) => role.name !== 'admin' && role.name !== 'owner');
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setAppliedSearch(search.trim());
+      setPage(1);
+    }, 300);
+
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const assignableRoles = roles.filter(
+    (role) => role.name !== 'admin' && role.name !== 'owner' && role.name !== 'renter',
+  );
   const fields = formError instanceof ApiError ? formError.fields : undefined;
 
   async function createStaff(event: FormEvent<HTMLFormElement>) {
@@ -91,17 +113,28 @@ export function OwnerStaffView() {
     setActionError(null);
 
     try {
-      await api<UserResponse>('/api/users', {
+      await api('/api/staff/invitations', {
         method: 'POST',
-        body: JSON.stringify({ ...personToPayload(draft), roleId }),
+        body: JSON.stringify({
+          fullName: inviteFullName.trim(),
+          email: inviteEmail.trim(),
+          phoneNumber: invitePhone.trim(),
+          propertyId,
+        }),
       });
 
+      notify.created('Đã gửi email mời nhân sự', {
+        description: `${inviteFullName.trim()} · ${inviteEmail.trim()}`,
+      });
       setShowForm(false);
-      setDraft(emptyPerson());
-      setRoleId('');
+      setInviteFullName('');
+      setInviteEmail('');
+      setInvitePhone('');
+      setPropertyId('');
       await load();
     } catch (submitError) {
       setFormError(submitError);
+      notify.error(messageOf(submitError));
     } finally {
       setBusy(false);
     }
@@ -113,10 +146,12 @@ export function OwnerStaffView() {
 
     try {
       await api(`/api/users/${id}`, { method: 'DELETE' });
+      notify.deleted('Đã khóa tài khoản nhân sự');
       setConfirmId(null);
       await load();
     } catch (deactivateError) {
       setActionError(deactivateError);
+      notify.error(messageOf(deactivateError));
     } finally {
       setActionBusyId(null);
     }
@@ -128,9 +163,11 @@ export function OwnerStaffView() {
 
     try {
       await api(`/api/users/${id}/activate`, { method: 'POST' });
+      notify.created('Đã mở khóa tài khoản nhân sự');
       await load();
     } catch (activateError) {
       setActionError(activateError);
+      notify.error(messageOf(activateError));
     } finally {
       setActionBusyId(null);
     }
@@ -145,9 +182,11 @@ export function OwnerStaffView() {
         method: 'PUT',
         body: JSON.stringify({ roleId: nextRoleId }),
       });
+      notify.updated('Đã đổi vai trò nhân sự');
       await load();
     } catch (roleError) {
       setActionError(roleError);
+      notify.error(messageOf(roleError));
       await load();
     } finally {
       setRoleBusyId(null);
@@ -247,7 +286,7 @@ export function OwnerStaffView() {
     <>
       <PageHeader
         title="Nhân sự"
-        description="Chỉ tài khoản thuộc nhà trọ của bạn. Tài khoản mới tự động thuộc nhà trọ này."
+        description="Quản lý nhân sự thuộc nhà trọ. Lời mời mặc định có vai trò Quản lý; người được mời tự tạo mật khẩu để kích hoạt."
         actions={
           canCreate ? (
             <Button
@@ -258,7 +297,7 @@ export function OwnerStaffView() {
                 setFormError(null);
               }}
             >
-              {showForm ? 'Đóng form' : 'Thêm nhân sự'}
+              {showForm ? 'Đóng form' : 'Mời nhân sự'}
             </Button>
           ) : null
         }
@@ -268,52 +307,58 @@ export function OwnerStaffView() {
       {actionError ? <ErrorNote message={messageOf(actionError)} /> : null}
 
       {showForm ? (
-        <Section title="Nhân sự mới" description="Chọn vai trò thấp hơn chủ trọ.">
+        <Section
+          title="Mời nhân sự mới"
+          description="Nhập thông tin và chọn cơ sở phụ trách. Hệ thống gửi email kèm liên kết để nhân sự tự tạo mật khẩu và chấp nhận lời mời với vai trò Quản lý."
+        >
           <form className="flex flex-col gap-1" onSubmit={createStaff} noValidate>
-            {formError ? (
-              <ErrorNote
-                message={
-                  fields && Object.keys(fields).length > 0
-                    ? 'Một số trường chưa hợp lệ. Kiểm tra các ô được đánh dấu.'
-                    : messageOf(formError)
-                }
-              />
-            ) : null}
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <Field id="staff-full-name" label="Họ tên" required error={fields?.FullName?.[0]}>
+                <Input id="staff-full-name" value={inviteFullName} onChange={(event) => setInviteFullName(event.target.value)} placeholder="Nguyễn Văn B" />
+              </Field>
+              <Field id="staff-email" label="Email" required error={fields?.Email?.[0]}>
+                <Input id="staff-email" type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="staff@example.com" />
+              </Field>
+              <Field id="staff-phone" label="Số điện thoại" required error={fields?.PhoneNumber?.[0]}>
+                <Input id="staff-phone" value={invitePhone} onChange={(event) => setInvitePhone(event.target.value)} placeholder="0912345678" />
+              </Field>
+              <Field
+                id="staff-property"
+                label="Cơ sở phụ trách"
+                required
+                error={fields?.PropertyId?.[0]}
+                hint={properties.length === 0 ? 'Chưa có cơ sở trong nhà trọ.' : 'Nhân sự chỉ thao tác dữ liệu thuộc cơ sở này.'}
+                className="lg:col-span-2"
+              >
+                <SimpleSelect
+                  id="staff-property"
+                  value={propertyId || null}
+                  onValueChange={setPropertyId}
+                  placeholder="Chọn cơ sở…"
+                  disabled={properties.length === 0}
+                  options={properties.map((property) => ({
+                    value: property.id,
+                    label: property.name,
+                    description: property.address,
+                  }))}
+                />
+              </Field>
+            </div>
 
-            <PersonFields
-              idPrefix="staff"
-              draft={draft}
-              errors={fields}
-              onChange={(patch) => setDraft({ ...draft, ...patch })}
+            <FormError
+              error={formError}
+              labels={{
+                FullName: 'Họ tên',
+                Email: 'Email',
+                PhoneNumber: 'Số điện thoại',
+                RoleId: 'Vai trò',
+                PropertyId: 'Cơ sở phụ trách',
+              }}
             />
 
-            <Field
-              id="staff-role"
-              label="Vai trò"
-              required
-              error={fields?.RoleId?.[0]}
-              hint={
-                assignableRoles.length === 0
-                  ? 'Không có vai trò nào có thể gán. Cần vai trò hệ thống manager hoặc renter.'
-                  : undefined
-              }
-            >
-              <SimpleSelect
-                id="staff-role"
-                value={roleId || null}
-                onValueChange={setRoleId}
-                placeholder="Chọn vai trò…"
-                disabled={assignableRoles.length === 0}
-                options={assignableRoles.map((role) => ({
-                  value: role.id,
-                  label: roleLabel(role.name),
-                }))}
-              />
-            </Field>
-
             <div className="flex items-center gap-4 pt-1.5">
-              <Button type="submit" disabled={busy || !roleId}>
-                {busy ? 'Đang tạo…' : 'Tạo tài khoản'}
+              <Button type="submit" loading={busy} disabled={!propertyId || !inviteFullName.trim() || !inviteEmail.trim() || !invitePhone.trim()}>
+                {busy ? 'Đang gửi email…' : 'Gửi lời mời'}
               </Button>
             </div>
           </form>
@@ -323,6 +368,18 @@ export function OwnerStaffView() {
       <Section
         title="Danh sách"
         description={loading ? 'Đang tải…' : `${totalCount} tài khoản trong nhà trọ.`}
+        actions={
+          <label className="relative block w-full sm:w-64">
+            <span className="sr-only">Tìm nhân sự</span>
+            <SearchIcon className="text-ink-muted pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+            <Input
+              className="pl-9"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Tìm theo tên, email, số điện thoại…"
+            />
+          </label>
+        }
       >
         {loading ? <Loading /> : null}
 
@@ -342,7 +399,7 @@ export function OwnerStaffView() {
                   <TableHead scope="col">Ngày tạo</TableHead>
                   <TableHead scope="col">Phân quyền</TableHead>
                   <TableHead scope="col" className="w-px text-right whitespace-nowrap">
-                    Thao tác
+                    Hành động
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -363,15 +420,19 @@ export function OwnerStaffView() {
                     </TableCell>
                     <TableCell className="text-ink-muted tabular-nums">{formatDate(user.createdAt)}</TableCell>
                     <TableCell>
-                      <Link
-                        title="Xem và chỉnh quyền"
-                        aria-label={`Sửa quyền của ${user.fullName}`}
-                        className="border-brand/15 bg-brand-soft text-brand hover:bg-brand/15 inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold no-underline"
-                        href={`/owner/staff/${user.id}/permissions`}
-                      >
-                        <ShieldCheckIcon className="size-3.5" />
-                        Sửa quyền
-                      </Link>
+                      {canManageRole && user.roleName !== 'owner' && user.id !== me?.id ? (
+                        <Link
+                          title="Xem và chỉnh quyền"
+                          aria-label={`Sửa quyền của ${user.fullName}`}
+                          className="border-info/30 bg-info-soft text-info hover:bg-info/15 inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold no-underline"
+                          href={`/owner/staff/${user.id}/permissions`}
+                        >
+                          <ShieldCheckIcon className="size-3.5" />
+                          Sửa quyền
+                        </Link>
+                      ) : (
+                        <span className="text-ink-muted">—</span>
+                      )}
                     </TableCell>
                     <TableCell className="w-px text-right whitespace-nowrap">{renderAction(user)}</TableCell>
                   </TableRow>
@@ -393,18 +454,29 @@ export function OwnerStaffView() {
                   {renderRole(user)}
                   {user.isActive ? <Badge tone="ok">Hoạt động</Badge> : <Badge tone="off">Đã khóa</Badge>}
                   <span className="text-ink-muted text-xs tabular-nums">{formatDate(user.createdAt)}</span>
-                  <Link
-                    className={buttonVariants({ variant: 'secondary', size: 'sm' })}
-                    href={`/owner/staff/${user.id}/permissions`}
-                  >
-                    <ShieldCheckIcon className="size-3.5" />
-                    Sửa quyền
-                  </Link>
+                  {canManageRole && user.roleName !== 'owner' && user.id !== me?.id ? (
+                    <Link
+                      className="border-info/30 bg-info-soft text-info hover:bg-info/15 inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold no-underline"
+                      href={`/owner/staff/${user.id}/permissions`}
+                    >
+                      <ShieldCheckIcon className="size-3.5" />
+                      Sửa quyền
+                    </Link>
+                  ) : null}
                 </div>
               </li>
             ))}
           </ul>
           </>
+        ) : null}
+
+        {totalCount > 0 ? (
+          <Pager
+            page={page}
+            totalPages={Math.max(1, Math.ceil(totalCount / 10))}
+            onChange={setPage}
+            disabled={loading}
+          />
         ) : null}
       </Section>
     </>

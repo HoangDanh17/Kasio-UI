@@ -16,6 +16,7 @@ import type {
   RoomResponse,
 } from '@/api/types';
 import { useAuth } from '@/auth/AuthProvider';
+import { FormError } from '@/components/FormError';
 import { emptyRenter, renterToPayload, RenterFields, type RenterDraft } from '@/components/RenterFields';
 import {
   Badge,
@@ -40,7 +41,17 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui';
-import { addMonths, formatDate, formatDateOnly, formatMoney, toDateInput } from '@/lib/format';
+import {
+  addMonths,
+  formatDate,
+  formatDateOnly,
+  formatMoney,
+  isAtLeastAge,
+  nextDayInput,
+  previousDayInput,
+  toDateInput,
+} from '@/lib/format';
+import { notify } from '@/lib/toast';
 import { LEASE_STATUS, LEASE_STATUS_OPTIONS } from '@/lib/status';
 
 const BILLING_CYCLES = ['Hàng tháng', 'Hàng quý', 'Nửa năm', 'Hàng năm'];
@@ -56,7 +67,7 @@ function FormBlock({
 }) {
   return (
     <div className="border-line rounded-xl border p-4">
-      <h3 className="text-ink-soft text-xs font-semibold tracking-[0.08em] uppercase">
+      <h3 className="text-ink-soft text-[13px] font-semibold tracking-[0.08em] uppercase">
         {title}
       </h3>
       {description ? <p className="text-ink-muted mt-1 text-xs">{description}</p> : null}
@@ -248,6 +259,17 @@ export function OwnerLeasesView() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    if (!startDate || !endDate || endDate <= startDate) {
+      setFormError(new ApiError(400, 'Ngày kết thúc phải sau ngày bắt đầu.'));
+      return;
+    }
+
+    if (!isAtLeastAge(renter.dob)) {
+      setFormError(new ApiError(400, 'Người thuê phải đủ 18 tuổi trở lên.'));
+      return;
+    }
+
     setBusy(true);
     setFormError(null);
 
@@ -269,6 +291,9 @@ export function OwnerLeasesView() {
         body: JSON.stringify(payload),
       });
 
+      notify.created('Đã tạo hợp đồng', {
+        description: `Đã gửi link xác nhận tới ${renter.email.trim()}.`,
+      });
       closeForm();
       router.push(`/owner/leases/${created.id}`);
     } catch (submitError) {
@@ -317,16 +342,6 @@ export function OwnerLeasesView() {
           description="Chỉ phòng Trống mới lập được hợp đồng. Người thuê xác nhận qua link gửi tới email bên dưới."
         >
           <form className="flex flex-col gap-1" onSubmit={submit} noValidate>
-            {formError ? (
-              <ErrorNote
-                message={
-                  fields && Object.keys(fields).length > 0
-                    ? 'Một số trường chưa hợp lệ. Kiểm tra các ô được đánh dấu.'
-                    : messageOf(formError)
-                }
-              />
-            ) : null}
-
             <FormBlock
               title="Phòng và mẫu hợp đồng"
               description={
@@ -435,6 +450,7 @@ export function OwnerLeasesView() {
                 <DateInput
                   id="lease-start"
                   value={startDate}
+                  max={endDate ? previousDayInput(endDate) : undefined}
                   onChange={(event) => setStartDate(event.target.value)}
                 />
               </Field>
@@ -443,7 +459,7 @@ export function OwnerLeasesView() {
                 <DateInput
                   id="lease-end"
                   value={endDate}
-                  min={startDate || undefined}
+                  min={startDate ? nextDayInput(startDate) : undefined}
                   onChange={(event) => setEndDate(event.target.value)}
                 />
               </Field>
@@ -518,6 +534,7 @@ export function OwnerLeasesView() {
                   max="28"
                   value={paymentDueDay}
                   onChange={(event) => setPaymentDueDay(event.target.value)}
+                  placeholder="VD: 10"
                 />
               </Field>
             </div>
@@ -532,10 +549,29 @@ export function OwnerLeasesView() {
               </div>
             </div>
 
+            <FormError
+              error={formError}
+              labels={{
+                RoomId: 'Phòng',
+                TemplateId: 'Mẫu hợp đồng',
+                StartDate: 'Ngày bắt đầu',
+                EndDate: 'Ngày kết thúc',
+                RenterFullName: 'Họ tên người thuê',
+                RenterEmail: 'Email người thuê',
+                RenterPhone: 'Số điện thoại',
+                RenterAddress: 'Địa chỉ',
+                RenterDob: 'Ngày sinh',
+                Rent: 'Giá thuê',
+                Deposit: 'Tiền cọc',
+                PaymentDueDay: 'Ngày đến hạn',
+              }}
+            />
+
             <div className="flex flex-col items-start gap-2 pt-2 lg:flex-row lg:items-center lg:gap-4">
               <Button
                 type="submit"
-                disabled={busy || !roomId || !templateId}
+                loading={busy}
+                disabled={!roomId || !templateId}
                 icon={<PlusIcon />}
               >
                 {busy ? 'Đang tạo…' : 'Tạo hợp đồng'}
@@ -635,10 +671,11 @@ export function OwnerLeasesView() {
                         <Link
                           title="Xem chi tiết hợp đồng"
                           aria-label={`Xem hợp đồng ${lease.roomCode ?? lease.renterFullName}`}
-                          className="text-ink-muted hover:bg-surface-alt hover:text-brand inline-grid size-8 place-items-center rounded-lg no-underline"
+                          className="border-brand/15 bg-brand-soft text-brand hover:bg-brand/15 inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold no-underline"
                           href={`/owner/leases/${lease.id}`}
                         >
-                          <EyeIcon className="size-4" />
+                          <EyeIcon className="size-3.5" />
+                          Xem
                         </Link>
                       </TableCell>
                     </TableRow>

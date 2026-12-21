@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { EyeIcon, RotateCcwIcon } from 'lucide-react';
-import { api, assetUrl, messageOf } from '@/api/client';
+import { api, assetUrl, downloadAuthenticated, messageOf } from '@/api/client';
+import { ImageLightbox } from '@/components/ImageLightbox';
 import { buttonVariants } from '@/components/ui/button';
 import type { InvoiceResponse, PagedResponse } from '@/api/types';
 import {
@@ -10,6 +11,7 @@ import {
   Button,
   EmptyState,
   ErrorNote,
+  Input,
   Loading,
   PageHeader,
   Pager,
@@ -32,7 +34,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { SingleImageUpload } from '@/components/ImageUploader';
-import { formatDate, formatDateOnly, formatMoney, meterBreakdown } from '@/lib/format';
+import { formatDate, formatDateOnly, formatDateTime, formatMoney, meterBreakdown } from '@/lib/format';
+import { notify } from '@/lib/toast';
 import { INVOICE_STATUS, INVOICE_STATUS_OPTIONS } from '@/lib/status';
 
 const PAGE_SIZE = 10;
@@ -49,12 +52,17 @@ const YEARS = Array.from({ length: 7 }, (_, index) => {
 export function RenterInvoicesView() {
   const [invoices, setInvoices] = useState<PagedResponse<InvoiceResponse> | null>(null);
   const [selected, setSelected] = useState<InvoiceResponse | null>(null);
+  const [proofImageOpen, setProofImageOpen] = useState(false);
   const [status, setStatus] = useState('');
   const [month, setMonth] = useState('');
   const [year, setYear] = useState('');
   const [page, setPage] = useState(1);
   const [proofOpen, setProofOpen] = useState(false);
   const [proofUrl, setProofUrl] = useState('');
+  const [proofAmount, setProofAmount] = useState('');
+  const [proofTransferredAt, setProofTransferredAt] = useState('');
+  const [proofTransactionCode, setProofTransactionCode] = useState('');
+  const [proofNote, setProofNote] = useState('');
   const [paymentBusy, setPaymentBusy] = useState(false);
   const [disputeOpen, setDisputeOpen] = useState(false);
   const [disputeReason, setDisputeReason] = useState('');
@@ -119,9 +127,17 @@ export function RenterInvoicesView() {
         body: action === 'payment' ? JSON.stringify({ proofUrl: proof ?? null }) : undefined,
       });
       setSelected(updated);
+      notify.updated(
+        action === 'confirm'
+          ? 'Đã xác nhận hóa đơn'
+          : action === 'dispute'
+            ? 'Đã gửi phản hồi hóa đơn'
+            : 'Đã gửi minh chứng thanh toán',
+      );
       await load();
     } catch (actionFailure) {
       setActionError(actionFailure);
+      notify.error(messageOf(actionFailure));
     } finally {
       setBusy(false);
     }
@@ -136,14 +152,26 @@ export function RenterInvoicesView() {
     try {
       const updated = await api<InvoiceResponse>(`/api/invoices/${selected.id}/payment`, {
         method: 'POST',
-        body: JSON.stringify({ proofUrl: proofUrl || null }),
+        body: JSON.stringify({
+          proofUrl: proofUrl || null,
+          proofAmount: proofAmount.trim() ? Number(proofAmount) : null,
+          transferredAt: proofTransferredAt ? new Date(proofTransferredAt).toISOString() : null,
+          transactionCode: proofTransactionCode.trim() || null,
+          note: proofNote.trim() || null,
+        }),
       });
       setSelected(updated);
       setProofOpen(false);
       setProofUrl('');
+      setProofAmount('');
+      setProofTransferredAt('');
+      setProofTransactionCode('');
+      setProofNote('');
+      notify.created('Đã gửi minh chứng thanh toán');
       await load();
     } catch (actionFailure) {
       setActionError(actionFailure);
+      notify.error(messageOf(actionFailure));
     } finally {
       setPaymentBusy(false);
     }
@@ -163,9 +191,11 @@ export function RenterInvoicesView() {
       setSelected(updated);
       setDisputeOpen(false);
       setDisputeReason('');
+      notify.updated('Đã gửi phản hồi hóa đơn');
       await load();
     } catch (actionFailure) {
       setActionError(actionFailure);
+      notify.error(messageOf(actionFailure));
     } finally {
       setDisputeBusy(false);
     }
@@ -258,6 +288,16 @@ export function RenterInvoicesView() {
                     {INVOICE_STATUS[selected.status].label}
                   </Badge>
                 </div>
+                {selected.unconfirmedReading ? (
+                  <p className="text-warn mt-2 text-xs">
+                    Chỉ số điện nước do chủ trọ ghi nhận cho kỳ này.
+                  </p>
+                ) : null}
+                {selected.unconfirmedInvoice ? (
+                  <p className="text-warn mt-1 text-xs">
+                    Hóa đơn tự phát hành sau 72 giờ. Bạn vẫn có thể xác nhận hoặc phản hồi.
+                  </p>
+                ) : null}
                 {selected.note ? (
                   <p className="text-ink-muted mt-3 text-[13px] whitespace-pre-line">
                     {selected.note}
@@ -295,11 +335,11 @@ export function RenterInvoicesView() {
                   {selected.paidAt ? ` · thanh toán ${formatDate(selected.paidAt)}` : ''}
                 </p>
                 {selected.paymentProofUrl ? (
-                  <a
-                    href={assetUrl(selected.paymentProofUrl)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-3 block"
+                  <button
+                    type="button"
+                    onClick={() => setProofImageOpen(true)}
+                    className="mt-3 block cursor-zoom-in border-0 bg-transparent p-0"
+                    aria-label="Xem ảnh minh chứng thanh toán"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -307,12 +347,36 @@ export function RenterInvoicesView() {
                       alt="QR hoặc minh chứng thanh toán"
                       className="border-line max-h-40 rounded-lg border object-contain"
                     />
-                  </a>
+                  </button>
+                ) : null}
+
+                {selected.paymentProofAmount != null ||
+                selected.paymentProofTransferredAt ||
+                selected.paymentProofTransactionCode ||
+                selected.paymentProofNote ? (
+                  <div className="border-line mt-3 rounded-lg border px-3 py-2 text-[12px]">
+                    <p className="text-ink-muted mb-2 font-semibold">Thông tin đã khai báo</p>
+                    <div className="flex flex-col gap-2">
+                      {selected.paymentProofAmount != null ? (
+                        <p>Số tiền: <strong>{formatMoney(selected.paymentProofAmount)}</strong></p>
+                      ) : null}
+                      {selected.paymentProofTransferredAt ? (
+                        <p>Thời gian: {formatDateTime(selected.paymentProofTransferredAt)}</p>
+                      ) : null}
+                      {selected.paymentProofTransactionCode ? (
+                        <p>Mã giao dịch: {selected.paymentProofTransactionCode}</p>
+                      ) : null}
+                      {selected.paymentProofNote ? (
+                        <p className="whitespace-pre-line">Ghi chú: {selected.paymentProofNote}</p>
+                      ) : null}
+                    </div>
+                  </div>
                 ) : null}
               </div>
 
               <div className="flex flex-col gap-2">
-                {selected.status === 'PendingRenterConfirmation' ? (
+                {selected.status === 'PendingRenterConfirmation' ||
+                (selected.status === 'Issued' && selected.unconfirmedInvoice) ? (
                   <>
                     <Button disabled={busy} onClick={() => void act(selected.id, 'confirm')}>
                       Xác nhận hóa đơn
@@ -335,6 +399,10 @@ export function RenterInvoicesView() {
                     disabled={busy}
                     onClick={() => {
                       setProofUrl('');
+                      setProofAmount(String(selected.total));
+                      setProofTransferredAt(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+                      setProofTransactionCode('');
+                      setProofNote('');
                       setProofOpen(true);
                     }}
                   >
@@ -351,6 +419,41 @@ export function RenterInvoicesView() {
                 {selected.status === 'Paid' ? (
                   <p className="text-brand text-[13px] font-medium">Hóa đơn đã thanh toán.</p>
                 ) : null}
+
+                <div className="mt-1 flex flex-wrap gap-2">
+                  <Button
+                    variant="ghost"
+                    className="h-8 px-2.5 text-[12.5px]"
+                    onClick={() => {
+                      void downloadAuthenticated(
+                        `/api/invoices/${selected.id}/pdf`,
+                        `hoa-don-${selected.id}.pdf`,
+                      ).catch((downloadError) => {
+                        setActionError(downloadError);
+                        notify.error(messageOf(downloadError));
+                      });
+                    }}
+                  >
+                    Tải hóa đơn PDF
+                  </Button>
+                  {selected.status === 'Paid' ? (
+                    <Button
+                      variant="ghost"
+                      className="h-8 px-2.5 text-[12.5px]"
+                      onClick={() => {
+                        void downloadAuthenticated(
+                          `/api/invoices/${selected.id}/receipt`,
+                          `bien-nhan-${selected.id}.pdf`,
+                        ).catch((downloadError) => {
+                          setActionError(downloadError);
+                          notify.error(messageOf(downloadError));
+                        });
+                      }}
+                    >
+                      Tải biên nhận
+                    </Button>
+                  ) : null}
+                </div>
               </div>
             </div>
           </div>
@@ -447,6 +550,16 @@ export function RenterInvoicesView() {
                         <Badge tone={INVOICE_STATUS[invoice.status].tone}>
                           {INVOICE_STATUS[invoice.status].label}
                         </Badge>
+                        {invoice.unconfirmedReading ? (
+                          <span className="text-warn mt-1 block text-[10.5px] font-medium">
+                            Chỉ số chưa xác nhận
+                          </span>
+                        ) : null}
+                        {invoice.unconfirmedInvoice ? (
+                          <span className="text-warn mt-1 block text-[10.5px] font-medium">
+                            Tự phát hành sau 72 giờ
+                          </span>
+                        ) : null}
                       </TableCell>
                       <TableCell className="w-px text-right whitespace-nowrap">
                         <button
@@ -539,7 +652,13 @@ export function RenterInvoicesView() {
         open={proofOpen}
         onOpenChange={(open) => {
           setProofOpen(open);
-          if (!open) setProofUrl('');
+          if (!open) {
+            setProofUrl('');
+            setProofAmount('');
+            setProofTransferredAt('');
+            setProofTransactionCode('');
+            setProofNote('');
+          }
         }}
       >
         <DialogContent className="sm:max-w-md">
@@ -555,6 +674,53 @@ export function RenterInvoicesView() {
             label="Chọn ảnh QR / minh chứng"
             disabled={paymentBusy}
           />
+          <div className="grid grid-cols-2 gap-3">
+            <label className="text-[12.5px] font-semibold">
+              Số tiền đã chuyển
+              <Input
+                className="mt-1"
+                type="number"
+                min="0"
+                value={proofAmount}
+                onChange={(event) => setProofAmount(event.target.value)}
+                placeholder="Tổng hóa đơn"
+                disabled={paymentBusy}
+              />
+            </label>
+            <label className="text-[12.5px] font-semibold">
+              Thời gian chuyển khoản
+              <Input
+                className="mt-1"
+                type="datetime-local"
+                value={proofTransferredAt}
+                onChange={(event) => setProofTransferredAt(event.target.value)}
+                disabled={paymentBusy}
+              />
+            </label>
+          </div>
+          <div className="grid gap-3">
+            <label className="text-[12.5px] font-semibold">
+              Mã giao dịch (nếu có)
+              <Input
+                className="mt-1"
+                value={proofTransactionCode}
+                onChange={(event) => setProofTransactionCode(event.target.value)}
+                placeholder="VD: FT261220123456"
+                disabled={paymentBusy}
+              />
+            </label>
+            <label className="text-[12.5px] font-semibold">
+              Ghi chú thanh toán
+              <Textarea
+                className="mt-1"
+                rows={2}
+                value={proofNote}
+                onChange={(event) => setProofNote(event.target.value)}
+                placeholder="Ví dụ: chuyển khoản ngân hàng lúc 20:15…"
+                disabled={paymentBusy}
+              />
+            </label>
+          </div>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setProofOpen(false)} disabled={paymentBusy}>
               Hủy
@@ -565,6 +731,14 @@ export function RenterInvoicesView() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <ImageLightbox
+        images={selected?.paymentProofUrl ? [selected.paymentProofUrl] : []}
+        open={proofImageOpen}
+        index={0}
+        title="Minh chứng thanh toán"
+        onOpenChange={setProofImageOpen}
+      />
     </>
   );
 }

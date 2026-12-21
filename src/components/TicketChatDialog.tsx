@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MessageSquareIcon, RefreshCwIcon, SendIcon } from 'lucide-react';
-import { api, messageOf } from '@/api/client';
+import { api, assetUrl, messageOf } from '@/api/client';
+import { notify } from '@/lib/toast';
 import type { TicketMessage, TicketResponse } from '@/api/types';
 import { useAuth } from '@/auth/AuthProvider';
+import { ImageLightbox } from '@/components/ImageLightbox';
 import {
   Badge,
   Button,
@@ -19,7 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatRoomLabel } from '@/lib/format';
 import { TICKET_PRIORITY, TICKET_STATUS } from '@/lib/status';
 import { cn } from '@/lib/utils';
 
@@ -37,6 +39,7 @@ export function TicketChatDialog({
   const [body, setBody] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [sending, setSending] = useState(false);
+  const [photoIndex, setPhotoIndex] = useState<number | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async () => {
@@ -78,6 +81,7 @@ export function TicketChatDialog({
       setBody('');
     } catch (sendError) {
       setError(sendError);
+      notify.error(messageOf(sendError));
     } finally {
       setSending(false);
     }
@@ -85,16 +89,16 @@ export function TicketChatDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-2xl">
+      <DialogContent className="flex h-[85dvh] max-h-[90dvh] flex-col overflow-hidden sm:h-[75dvh] sm:max-w-2xl">
         {ticket ? (
           <>
-            <DialogHeader>
+            <DialogHeader className="shrink-0">
               <DialogTitle className="flex items-center gap-2">
                 <MessageSquareIcon className="text-brand size-5" />
                 {ticket.title}
               </DialogTitle>
               <DialogDescription className="flex flex-wrap items-center gap-2">
-                <span>{ticket.roomCode}</span>
+                <span className="font-medium">{formatRoomLabel(ticket.roomCode)}</span>
                 <Badge tone={TICKET_PRIORITY[ticket.priority].tone}>
                   {TICKET_PRIORITY[ticket.priority].label}
                 </Badge>
@@ -104,11 +108,32 @@ export function TicketChatDialog({
               </DialogDescription>
             </DialogHeader>
 
-            <p className="border-line bg-surface-alt/60 text-ink-soft rounded-xl border px-3.5 py-3 text-[13px] whitespace-pre-line">
+            <p className="border-line bg-surface-alt/60 text-ink-soft max-h-24 shrink-0 overflow-y-auto rounded-xl border px-3.5 py-3 text-[13px] whitespace-pre-line">
               {ticket.description}
             </p>
 
-            <div className="flex items-center justify-between gap-2">
+            {ticket.photoUrls?.length > 0 ? (
+              <div className="grid shrink-0 grid-cols-4 gap-1.5 sm:gap-2">
+                {ticket.photoUrls.map((url, index) => (
+                  <button
+                    key={`${url}-${index}`}
+                    type="button"
+                    onClick={() => setPhotoIndex(index)}
+                    className="border-line block aspect-[4/3] cursor-zoom-in overflow-hidden rounded-lg border"
+                    aria-label={`Xem ảnh ticket ${index + 1}`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={assetUrl(url)}
+                      alt={`Ảnh ticket ${index + 1}`}
+                      className="h-full w-full object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            <div className="flex shrink-0 items-center justify-between gap-2">
               <span className="text-ink-muted text-xs font-medium">Trao đổi</span>
               <button
                 type="button"
@@ -124,7 +149,7 @@ export function TicketChatDialog({
 
             <div
               ref={listRef}
-              className="border-line bg-surface-alt/35 flex min-h-52 flex-1 flex-col gap-3 overflow-y-auto rounded-xl border p-3"
+              className="border-line bg-surface-alt/35 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto rounded-xl border p-3"
             >
               {!messages ? <Loading label="Đang tải tin nhắn…" /> : null}
 
@@ -140,7 +165,7 @@ export function TicketChatDialog({
                 return (
                   <div
                     key={message.id}
-                    className={cn('flex flex-col gap-1', mine ? 'items-end' : 'items-start')}
+                    className={cn('flex shrink-0 flex-col gap-1', mine ? 'items-end' : 'items-start')}
                   >
                     <span className="text-ink-muted text-[11px]">
                       {mine ? 'Bạn' : message.senderName} · {formatDateTime(message.createdAt)}
@@ -160,7 +185,7 @@ export function TicketChatDialog({
               })}
             </div>
 
-            <div className="flex items-end gap-2">
+            <div className="flex shrink-0 items-end gap-2">
               <Textarea
                 rows={2}
                 value={body}
@@ -186,6 +211,16 @@ export function TicketChatDialog({
           </>
         ) : null}
       </DialogContent>
+
+      <ImageLightbox
+        images={ticket?.photoUrls ?? []}
+        open={photoIndex !== null}
+        index={photoIndex ?? 0}
+        title={ticket ? `${formatRoomLabel(ticket.roomCode)} · ${ticket.title}` : 'Ảnh ticket'}
+        onOpenChange={(open) => {
+          if (!open) setPhotoIndex(null);
+        }}
+      />
     </Dialog>
   );
 }

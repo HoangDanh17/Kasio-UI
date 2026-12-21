@@ -14,6 +14,7 @@ import {
   Badge,
   Button,
   CloseIcon,
+  DateInput,
   EmptyState,
   ErrorNote,
   Field,
@@ -33,8 +34,11 @@ import {
   Textarea,
 } from '@/components/ui';
 import { TicketChatDialog } from '@/components/TicketChatDialog';
+import { ImageUploadField } from '@/components/ImageUploader';
 import { buttonVariants } from '@/components/ui/button';
-import { formatDate, formatDateOnly } from '@/lib/format';
+import { FormError } from '@/components/FormError';
+import { formatDate, formatDateOnly, formatRoomLabel } from '@/lib/format';
+import { notify } from '@/lib/toast';
 import {
   TICKET_PRIORITY,
   TICKET_PRIORITY_OPTIONS,
@@ -48,6 +52,8 @@ export function RenterTicketsView() {
   const [tickets, setTickets] = useState<PagedResponse<TicketResponse> | null>(null);
   const [leases, setLeases] = useState<LeaseResponse[]>([]);
   const [status, setStatus] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -56,6 +62,7 @@ export function RenterTicketsView() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<TicketPriority>('Normal');
+  const [photoUrls, setPhotoUrls] = useState<string[]>([]);
   const [formError, setFormError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [chatTicket, setChatTicket] = useState<TicketResponse | null>(null);
@@ -71,6 +78,8 @@ export function RenterTicketsView() {
       });
 
       if (status) query.set('status', status);
+      if (from) query.set('from', `${from}T00:00:00Z`);
+      if (to) query.set('to', `${to}T23:59:59Z`);
 
       setTickets(
         await api<PagedResponse<TicketResponse>>(`/api/tickets/me?${query.toString()}`),
@@ -80,11 +89,23 @@ export function RenterTicketsView() {
     } finally {
       setLoading(false);
     }
-  }, [page, status]);
+  }, [from, page, status, to]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!tickets) return;
+    const url = new URL(window.location.href);
+    const ticketId = url.searchParams.get('ticket');
+    if (!ticketId) return;
+    const found = tickets.items.find((item) => item.id === ticketId);
+    if (!found) return;
+    setChatTicket(found);
+    url.searchParams.delete('ticket');
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [tickets]);
 
   async function openForm() {
     setShowForm(true);
@@ -93,6 +114,7 @@ export function RenterTicketsView() {
     setTitle('');
     setDescription('');
     setPriority('Normal');
+    setPhotoUrls([]);
 
     try {
       const result = await api<PagedResponse<LeaseResponse>>('/api/leases/me?page=1&pageSize=100');
@@ -113,6 +135,7 @@ export function RenterTicketsView() {
   function closeForm() {
     setShowForm(false);
     setFormError(null);
+    setPhotoUrls([]);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -125,6 +148,7 @@ export function RenterTicketsView() {
       title: title.trim(),
       description: description.trim(),
       priority,
+      photoUrls,
     };
 
     try {
@@ -132,10 +156,12 @@ export function RenterTicketsView() {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      notify.created('Đã gửi phiếu báo hư hỏng', { description: payload.title });
       closeForm();
       await load();
     } catch (submitError) {
       setFormError(submitError);
+      notify.error(messageOf(submitError));
     } finally {
       setBusy(false);
     }
@@ -167,16 +193,6 @@ export function RenterTicketsView() {
           description="Mô tả càng rõ càng nhanh xử lý: vị trí, hiện tượng, thời điểm."
         >
           <form className="flex flex-col gap-1" onSubmit={submit} noValidate>
-            {formError ? (
-              <ErrorNote
-                message={
-                  fields && Object.keys(fields).length > 0
-                    ? 'Một số trường chưa hợp lệ. Kiểm tra các ô được đánh dấu.'
-                    : messageOf(formError)
-                }
-              />
-            ) : null}
-
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <Field
                 id="ticket-lease"
@@ -192,7 +208,7 @@ export function RenterTicketsView() {
                 {leases.length > 0 ? (
                   <div className="border-line bg-surface-alt/60 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2.5 text-[13px]">
                     <Badge tone="ok">Đang thuê</Badge>
-                    <strong>{leases[0].roomCode ?? 'Phòng'}</strong>
+                    <strong>{formatRoomLabel(leases[0].roomCode)}</strong>
                     <span className="text-ink-muted tabular-nums">
                       {formatDateOnly(leases[0].startDate)} → {formatDateOnly(leases[0].endDate)}
                     </span>
@@ -246,11 +262,36 @@ export function RenterTicketsView() {
                   placeholder="Máy lạnh chạy nhưng không lạnh từ tối qua…"
                 />
               </Field>
+
+              <Field
+                id="ticket-photos"
+                label="Ảnh hiện trạng (tối đa 10)"
+                hint="Chụp rõ vị trí hư hỏng để chủ trọ xử lý nhanh hơn."
+                className="lg:col-span-2"
+              >
+                <ImageUploadField
+                  value={photoUrls}
+                  onChange={setPhotoUrls}
+                  max={10}
+                  disabled={busy}
+                  emptyHint="Chưa có ảnh. Có thể gửi phiếu không kèm ảnh."
+                />
+              </Field>
             </div>
 
+            <FormError
+              error={formError}
+              labels={{
+                LeaseId: 'Phòng đang thuê',
+                Title: 'Tiêu đề',
+                Description: 'Mô tả',
+                Priority: 'Mức độ',
+              }}
+            />
+
             <div className="flex items-center gap-4 pt-1.5">
-              <Button type="submit" disabled={busy || !leaseId}>
-                {busy ? 'Đang gửi…' : 'Gửi phiếu'}
+              <Button type="submit" loading={busy} disabled={!leaseId}>
+                Gửi phiếu
               </Button>
               <Button variant="ghost" type="button" onClick={closeForm} disabled={busy}>
                 Hủy
@@ -264,22 +305,52 @@ export function RenterTicketsView() {
         title="Phiếu của tôi"
         description={tickets ? `${tickets.totalCount} phiếu.` : undefined}
         actions={
-          <SimpleSelect
-            className="w-full sm:w-48"
-            value={status || 'all'}
-            onValueChange={(value) => {
-              setStatus(value === 'all' ? '' : value);
-              setPage(1);
-            }}
-            ariaLabel="Lọc trạng thái phiếu"
-            options={[
-              { value: 'all', label: 'Trạng thái' },
-              ...TICKET_STATUS_OPTIONS.map((option) => ({
-                ...option,
-                tone: TICKET_STATUS[option.value as keyof typeof TICKET_STATUS].tone,
-              })),
-            ]}
-          />
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <SimpleSelect
+              className="w-full sm:w-40"
+              value={status || 'all'}
+              onValueChange={(value) => {
+                setStatus(value === 'all' ? '' : value);
+                setPage(1);
+              }}
+              ariaLabel="Lọc trạng thái phiếu"
+              options={[
+                { value: 'all', label: 'Trạng thái' },
+                ...TICKET_STATUS_OPTIONS.map((option) => ({
+                  ...option,
+                  tone: TICKET_STATUS[option.value as keyof typeof TICKET_STATUS].tone,
+                })),
+              ]}
+            />
+            <div className="flex items-center gap-1.5">
+              <span className="text-ink-muted text-xs">Từ</span>
+              <DateInput
+                id="renter-tickets-from"
+                className="w-32"
+                value={from}
+                max={to || undefined}
+                onChange={(event) => {
+                  setFrom(event.target.value);
+                  setPage(1);
+                }}
+                aria-label="Lọc từ ngày"
+              />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-ink-muted text-xs">Đến</span>
+              <DateInput
+                id="renter-tickets-to"
+                className="w-32"
+                value={to}
+                min={from || undefined}
+                onChange={(event) => {
+                  setTo(event.target.value);
+                  setPage(1);
+                }}
+                aria-label="Lọc đến ngày"
+              />
+            </div>
+          </div>
         }
       >
         {loading && !tickets ? <Loading label="Đang tải phiếu…" /> : null}
@@ -310,7 +381,7 @@ export function RenterTicketsView() {
                 <TableBody>
                   {tickets.items.map((ticket) => (
                     <TableRow key={ticket.id}>
-                      <TableCell className="font-semibold">{ticket.roomCode}</TableCell>
+                      <TableCell className="font-semibold">{formatRoomLabel(ticket.roomCode)}</TableCell>
                       <TableCell className="max-w-[420px] whitespace-normal">
                         <span className="block font-medium">{ticket.title}</span>
                         <span className="text-ink-muted block text-xs">{ticket.description}</span>
@@ -352,7 +423,7 @@ export function RenterTicketsView() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <span className="block font-semibold break-words">
-                        {ticket.roomCode} · {ticket.title}
+                        {formatRoomLabel(ticket.roomCode)} · {ticket.title}
                       </span>
                       <span className="text-ink-muted block text-xs break-words">
                         {ticket.description}

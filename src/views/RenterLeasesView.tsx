@@ -73,7 +73,7 @@ export function RenterLeasesView() {
 
         {leases && leases.items.length > 0 ? (
           <>
-            <div className="border-line hidden border-t md:block">
+            <div className="border-line hidden border-t xl:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -125,7 +125,7 @@ export function RenterLeasesView() {
               </Table>
             </div>
 
-            <ul className="border-line divide-line divide-y border-t md:hidden">
+            <ul className="border-line divide-line divide-y border-t xl:hidden">
               {leases.items.map((lease) => (
                 <li key={lease.id} className="py-3">
                   <div className="flex items-start justify-between gap-3">

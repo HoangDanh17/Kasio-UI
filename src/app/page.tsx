@@ -1,5 +1,5 @@
-import { HomeRedirectView } from '@/views/HomeRedirectView';
+import { LandingView } from '@/views/LandingView';
 
 export default function HomePage() {
-  return <HomeRedirectView />;
+  return <LandingView />;
 }

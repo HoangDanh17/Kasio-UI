@@ -3,7 +3,7 @@ import type { TokenResponse } from './types';
 const configuredApiBase = process.env.NEXT_PUBLIC_API_URL;
 
 if (!configuredApiBase) {
-  throw new Error('Thiếu NEXT_PUBLIC_API_URL. Tạo Kasio-UI/.env từ .env.example.');
+  throw new Error('Thiếu cấu hình NEXT_PUBLIC_API_URL.');
 }
 
 export const API_BASE: string = configuredApiBase;
@@ -39,21 +39,31 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
   readonly fields?: FieldErrors;
+  readonly retryAfterSeconds?: number;
 
-  constructor(status: number, message: string, code?: string, fields?: FieldErrors) {
+  constructor(
+    status: number,
+    message: string,
+    code?: string,
+    fields?: FieldErrors,
+    retryAfterSeconds?: number,
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.fields = fields;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
 type ErrorPayload = {
   title?: string;
   detail?: string;
+  message?: string;
   code?: string;
   errors?: FieldErrors;
+  retryAfterSeconds?: number;
 };
 
 async function toError(response: Response): Promise<ApiError> {
@@ -68,9 +78,16 @@ async function toError(response: Response): Promise<ApiError> {
   const message =
     payload?.detail ??
     payload?.title ??
+    payload?.message ??
     `Yêu cầu thất bại (HTTP ${response.status}).`;
 
-  return new ApiError(response.status, message, payload?.code, payload?.errors);
+  return new ApiError(
+    response.status,
+    message,
+    payload?.code,
+    payload?.errors,
+    payload?.retryAfterSeconds,
+  );
 }
 
 let refreshInFlight: Promise<boolean> | null = null;
@@ -122,6 +139,23 @@ async function send(path: string, init: RequestInit, authenticated: boolean): Pr
   return fetch(`${API_BASE}${path}`, { ...init, headers });
 }
 
+async function refreshAfterUnauthorized(): Promise<boolean> {
+  if (!tokenStore.refresh) {
+    tokenStore.clear();
+    window.dispatchEvent(new Event('kasio:session-expired'));
+    return false;
+  }
+
+  const refreshed = await refreshSession();
+
+  if (!refreshed) {
+    tokenStore.clear();
+    window.dispatchEvent(new Event('kasio:session-expired'));
+  }
+
+  return refreshed;
+}
+
 export async function api<T>(
   path: string,
   init: RequestInit = {},
@@ -130,14 +164,11 @@ export async function api<T>(
   const authenticated = options.auth ?? true;
   let response = await send(path, init, authenticated);
 
-  if (response.status === 401 && authenticated && tokenStore.refresh) {
-    const refreshed = await refreshSession();
+  if (response.status === 401 && authenticated) {
+    const refreshed = await refreshAfterUnauthorized();
 
     if (refreshed) {
       response = await send(path, init, authenticated);
-    } else {
-      tokenStore.clear();
-      window.dispatchEvent(new Event('kasio:session-expired'));
     }
   }
 
@@ -166,7 +197,39 @@ export function fieldError(fields: FieldErrors | undefined, name: string): strin
 }
 
 export function messageOf(error: unknown): string {
-  return error instanceof ApiError
-    ? error.message
-    : 'Không kết nối được máy chủ. Kiểm tra API đang chạy ở cổng 5080.';
+  if (error instanceof ApiError) {
+    return error.message;
+  }
+
+  if (error instanceof Error && !(error instanceof TypeError) && error.message) {
+    return error.message;
+  }
+
+  return 'Không kết nối được máy chủ. Vui lòng thử lại sau.';
+}
+
+export async function downloadAuthenticated(path: string, fallbackName: string): Promise<void> {
+  let response = await send(path, {}, true);
+
+  if (response.status === 401) {
+    const refreshed = await refreshAfterUnauthorized();
+    if (refreshed) {
+      response = await send(path, {}, true);
+    }
+  }
+
+  if (!response.ok) {
+    throw await toError(response);
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const match = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(disposition);
+  const fileName = match?.[1] ? decodeURIComponent(match[1].replace(/"/g, '')) : fallbackName;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(url);
 }

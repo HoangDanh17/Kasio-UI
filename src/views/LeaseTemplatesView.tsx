@@ -33,8 +33,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { FormError } from '@/components/FormError';
 import { formatDate, normalizeSearch } from '@/lib/format';
 import { TEMPLATE_SCOPE, TEMPLATE_STATUS } from '@/lib/status';
+import { notify } from '@/lib/toast';
 
 type LeaseTemplatesViewProps = {
   endpoint: string;
@@ -130,12 +132,14 @@ export function LeaseTemplatesView({ endpoint, scope, title, description }: Leas
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      notify.created('Đã tạo mẫu hợp đồng', { description: payload.name });
       setDraft(EMPTY_DRAFT);
       setCodeTouched(false);
       setShowForm(false);
       await load();
     } catch (submitError) {
       setFormError(submitError);
+      notify.error(messageOf(submitError));
     } finally {
       setBusy(false);
     }
@@ -147,10 +151,12 @@ export function LeaseTemplatesView({ endpoint, scope, title, description }: Leas
 
     try {
       await api<LeaseTemplateResponse>(`${endpoint}/${id}/${action}`, { method: 'POST' });
+      notify.updated(action === 'publish' ? 'Đã áp dụng mẫu' : 'Đã ngưng áp dụng mẫu');
       setConfirmAction(null);
       await load();
     } catch (actionFailure) {
       setActionError(actionFailure);
+      notify.error(messageOf(actionFailure));
     } finally {
       setActionId(null);
     }
@@ -236,16 +242,6 @@ export function LeaseTemplatesView({ endpoint, scope, title, description }: Leas
           description="Mẫu chỉ dùng được để tạo hợp đồng sau khi được áp dụng. Nội dung đã tạo hợp đồng không bị ảnh hưởng khi sửa mẫu."
         >
           <form className="flex flex-col gap-1" onSubmit={createTemplate} noValidate>
-            {formError ? (
-              <ErrorNote
-                message={
-                  fields && Object.keys(fields).length > 0
-                    ? 'Một số trường chưa hợp lệ. Kiểm tra các ô được đánh dấu.'
-                    : messageOf(formError)
-                }
-              />
-            ) : null}
-
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <Field
                 id="template-code"
@@ -292,9 +288,14 @@ export function LeaseTemplatesView({ endpoint, scope, title, description }: Leas
               />
             </Field>
 
+            <FormError
+              error={formError}
+              labels={{ Code: 'Mã mẫu', Name: 'Tên mẫu', Body: 'Nội dung điều khoản' }}
+            />
+
             <div className="flex items-center gap-4 pt-1.5">
-              <Button type="submit" disabled={busy}>
-                {busy ? 'Đang tạo…' : 'Tạo mẫu'}
+              <Button type="submit" loading={busy}>
+                Tạo mẫu
               </Button>
             </div>
           </form>
@@ -359,7 +360,7 @@ export function LeaseTemplatesView({ endpoint, scope, title, description }: Leas
 
         {templates && filtered.length > 0 ? (
           <>
-            <div className="border-line hidden border-t md:block">
+            <div className="border-line hidden border-t xl:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -369,7 +370,7 @@ export function LeaseTemplatesView({ endpoint, scope, title, description }: Leas
                     <TableHead scope="col">Trạng thái</TableHead>
                     <TableHead scope="col">Ngày tạo</TableHead>
                     <TableHead scope="col" className="w-px text-right whitespace-nowrap">
-                      Thao tác
+                      Hành động
                     </TableHead>
                   </TableRow>
                 </TableHeader>
@@ -411,7 +412,7 @@ export function LeaseTemplatesView({ endpoint, scope, title, description }: Leas
               </Table>
             </div>
 
-            <ul className="border-line divide-line divide-y border-t md:hidden">
+            <ul className="border-line divide-line divide-y border-t xl:hidden">
               {pageItems.map((template) => (
                 <li key={template.id} className="py-3">
                   <div className="flex items-start justify-between gap-3">

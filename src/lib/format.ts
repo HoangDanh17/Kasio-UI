@@ -55,6 +55,12 @@ export function formatArea(area: number): string {
   return `${numberFormatter.format(area)} m²`;
 }
 
+export function formatRoomLabel(code: string | null | undefined): string {
+  const trimmed = code?.trim();
+  if (!trimmed) return 'Phòng';
+  return /^phòng\b/i.test(trimmed) ? trimmed : `Phòng ${trimmed}`;
+}
+
 export function formatWardProvince(ward: string | null, province: string | null): string {
   const parts = [ward, province].filter(Boolean);
   return parts.length > 0 ? parts.join(', ') : '—';
@@ -75,6 +81,65 @@ export function addMonths(value: Date, months: number): Date {
   const next = new Date(value);
   next.setMonth(next.getMonth() + months);
   return next;
+}
+
+export function addDays(value: Date, days: number): Date {
+  const next = new Date(value);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+export function nextDayInput(value: string): string {
+  const parsed = parseDateInput(value);
+  return parsed ? toDateInput(addDays(parsed, 1)) : '';
+}
+
+export function previousDayInput(value: string): string {
+  const parsed = parseDateInput(value);
+  return parsed ? toDateInput(addDays(parsed, -1)) : '';
+}
+
+function parseDateInput(value: string | undefined): Date | undefined {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '');
+
+  if (!match) {
+    return undefined;
+  }
+
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+/** Ngày muộn nhất được phép cho người đủ `years` tuổi tính đến hôm nay. */
+export function latestBirthDate(years = 18): string {
+  const today = new Date();
+  return toDateInput(new Date(today.getFullYear() - years, today.getMonth(), today.getDate()));
+}
+
+export function ageInYears(value: string | undefined): number | null {
+  const born = parseDateInput(value);
+
+  if (!born) {
+    return null;
+  }
+
+  const today = new Date();
+  let age = today.getFullYear() - born.getFullYear();
+  const monthDelta = today.getMonth() - born.getMonth();
+
+  if (monthDelta < 0 || (monthDelta === 0 && today.getDate() < born.getDate())) {
+    age -= 1;
+  }
+
+  return age;
+}
+
+export function isAtLeastAge(value: string | undefined, years = 18): boolean {
+  return (ageInYears(value) ?? -1) >= years;
+}
+
+/** Chỉ giữ chữ số và bỏ số 0 vô nghĩa ở đầu, nhưng vẫn cho phép đúng "0". */
+export function digitsOnly(value: string): string {
+  return value.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
 }
 
 export function splitList(value: string): string[] {

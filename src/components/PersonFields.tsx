@@ -1,11 +1,11 @@
 import type { AssignOwnerPayload } from '../api/types';
 import { fieldError, type FieldErrors } from '../api/client';
+import { latestBirthDate } from '@/lib/format';
 import { DateInput, Field, Input, SimpleSelect } from './ui';
 
 export type PersonDraft = {
   fullName: string;
   email: string;
-  password: string;
   phoneNumber: string;
   address: string;
   gender: string;
@@ -16,7 +16,6 @@ export function emptyPerson(): PersonDraft {
   return {
     fullName: '',
     email: '',
-    password: '',
     phoneNumber: '',
     address: '',
     gender: '0',
@@ -28,7 +27,6 @@ export function personToPayload(draft: PersonDraft): AssignOwnerPayload {
   return {
     fullName: draft.fullName.trim(),
     email: draft.email.trim(),
-    password: draft.password,
     phoneNumber: draft.phoneNumber.trim(),
     address: draft.address.trim(),
     gender: Number(draft.gender) === 1 ? 1 : 0,
@@ -44,7 +42,13 @@ type PersonFieldsProps = {
   onChange: (patch: Partial<PersonDraft>) => void;
 };
 
-export function PersonFields({ idPrefix, draft, errors, errorPrefix, onChange }: PersonFieldsProps) {
+export function PersonFields({
+  idPrefix,
+  draft,
+  errors,
+  errorPrefix,
+  onChange,
+}: PersonFieldsProps) {
   const id = (name: string) => `${idPrefix}-${name}`;
   const error = (name: string) => fieldError(errors, errorPrefix ? `${errorPrefix}.${name}` : name);
 
@@ -68,22 +72,6 @@ export function PersonFields({ idPrefix, draft, errors, errorPrefix, onChange }:
           onChange={(event) => onChange({ email: event.target.value })}
           autoComplete="email"
           placeholder="chu@nhatro.vn"
-        />
-      </Field>
-
-      <Field
-        id={id('password')}
-        label="Mật khẩu ban đầu"
-        hint="Tối thiểu 6 ký tự. Chủ trọ nên đổi sau lần đăng nhập đầu."
-        required
-        error={error('Password')}
-      >
-        <Input
-          id={id('password')}
-          type="password"
-          value={draft.password}
-          onChange={(event) => onChange({ password: event.target.value })}
-          autoComplete="new-password"
         />
       </Field>
 
@@ -120,11 +108,18 @@ export function PersonFields({ idPrefix, draft, errors, errorPrefix, onChange }:
         />
       </Field>
 
-      <Field id={id('dob')} label="Ngày sinh" required error={error('Dob')}>
+      <Field
+        id={id('dob')}
+        label="Ngày sinh"
+        hint="Phải đủ 18 tuổi trở lên."
+        required
+        error={error('Dob')}
+      >
         <DateInput
           id={id('dob')}
           value={draft.dob}
           onChange={(event) => onChange({ dob: event.target.value })}
+          max={latestBirthDate()}
         />
       </Field>
 

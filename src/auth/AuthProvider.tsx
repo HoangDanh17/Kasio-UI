@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { api, tokenStore } from '../api/client';
+import { ApiError, api, tokenStore } from '../api/client';
 import type { PermissionState, RenterOtpRequestedResponse, TokenResponse, UserResponse } from '../api/types';
 
 type Status = 'loading' | 'anonymous' | 'authenticated';
@@ -58,10 +58,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    void loadSession().catch(() => {
-      tokenStore.clear();
-      reset();
-    });
+    const restore = async () => {
+      try {
+        await loadSession();
+      } catch (error) {
+        // Chỉ xoá token khi phiên thực sự hết hiệu lực (401). Lỗi mạng/API tạm thời
+        // khi quay lại bằng nút Back được thử lại một lần trước khi kết luận.
+        if (error instanceof ApiError && error.status === 401) {
+          tokenStore.clear();
+          reset();
+          return;
+        }
+
+        const delay = Promise.withResolvers<void>();
+        window.setTimeout(delay.resolve, 700);
+        await delay.promise;
+
+        try {
+          await loadSession();
+        } catch {
+          reset();
+        }
+      }
+    };
+
+    void restore();
   }, [loadSession, reset]);
 
   useEffect(() => {
