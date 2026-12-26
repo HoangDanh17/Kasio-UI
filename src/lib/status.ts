@@ -22,6 +22,7 @@ type StatusMeta = { label: string; tone: Tone };
 export const LEASE_STATUS: Record<LeaseStatus, StatusMeta> = {
   Draft: { label: 'Nháp', tone: 'neutral' },
   PendingRenterSignature: { label: 'Chờ người thuê xác nhận', tone: 'warn' },
+  PendingActivation: { label: 'Chờ check-in & thanh toán kỳ đầu', tone: 'warn' },
   Active: { label: 'Đang hiệu lực', tone: 'ok' },
   EndingSoon: { label: 'Sắp hết hạn', tone: 'warn' },
   Terminated: { label: 'Đã chấm dứt', tone: 'off' },
@@ -114,7 +115,7 @@ export const TICKET_STATUS: Record<TicketStatus, StatusMeta> = {
 };
 
 export const TICKET_STATUS_OPTIONS = (
-  Object.keys(TICKET_STATUS) as TicketStatus[]
+  (Object.keys(TICKET_STATUS) as TicketStatus[]).filter((value) => value !== 'Closed')
 ).map((value) => ({
   value,
   label: TICKET_STATUS[value].label,
@@ -133,10 +134,10 @@ export const TICKET_PRIORITY_OPTIONS = (
 
 /** Chỉ các chuyển trạng thái domain Ticket cho phép. */
 const TICKET_TRANSITIONS: Record<TicketStatus, TicketStatus[]> = {
-  Open: ['Open', 'InProgress', 'Resolved', 'Closed'],
-  InProgress: ['InProgress', 'Resolved', 'Closed'],
-  Resolved: ['Resolved', 'InProgress', 'Closed'],
-  Closed: ['Closed'],
+  Open: ['Open', 'InProgress', 'Resolved'],
+  InProgress: ['InProgress', 'Resolved'],
+  Resolved: ['Resolved', 'InProgress'],
+  Closed: [],
 };
 
 export function ticketStatusOptions(current: TicketStatus) {

@@ -142,6 +142,16 @@ export function digitsOnly(value: string): string {
   return value.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
 }
 
+/** Số CCCD/giấy tờ hợp lệ: chỉ chữ số, 9 đến 12 số. */
+export function isValidCitizenId(value: string | null | undefined): boolean {
+  const normalized = (value ?? '').trim();
+  return /^\d{9,12}$/.test(normalized);
+}
+
+export function citizenIdDigits(value: string): string {
+  return value.replace(/\D/g, '').slice(0, 12);
+}
+
 export function splitList(value: string): string[] {
   return value
     .split(',')

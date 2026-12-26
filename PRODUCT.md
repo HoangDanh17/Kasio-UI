@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Next.js App Router + TypeScript + Tailwind CSS + GSAP (the stack pinned by BRD D-14), talking to the Kasio .NET API at `http://localhost:5080`. Dev server on `http://localhost:3000`; API base comes from `NEXT_PUBLIC_API_URL` in `.env`. Authenticated data is fetched client-side because the API issues JWTs held in browser storage.
+Next.js App Router + TypeScript + Tailwind CSS + GSAP (the stack pinned by BRD D-14), talking to the Kasio .NET API at `http://localhost:5080`. Dev server on `http://localhost:3000`; API base comes from `NEXT_PUBLIC_API_URL` in `.env`. Authenticated data is fetched client-side; access/refresh token nằm trong cookie HttpOnly do API set (không lưu localStorage).
 
 ## Users
 

@@ -1,11 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { EyeIcon, RotateCcwIcon } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { EyeIcon, RefreshCwIcon, RotateCcwIcon } from 'lucide-react';
 import { api, assetUrl, downloadAuthenticated, messageOf } from '@/api/client';
 import { ImageLightbox } from '@/components/ImageLightbox';
 import { buttonVariants } from '@/components/ui/button';
-import type { InvoiceResponse, PagedResponse } from '@/api/types';
+import type { InvoiceResponse, LeaseResponse, PagedResponse } from '@/api/types';
 import {
   Badge,
   Button,
@@ -50,8 +51,10 @@ const YEARS = Array.from({ length: 7 }, (_, index) => {
 });
 
 export function RenterInvoicesView() {
+  const router = useRouter();
   const [invoices, setInvoices] = useState<PagedResponse<InvoiceResponse> | null>(null);
   const [selected, setSelected] = useState<InvoiceResponse | null>(null);
+  const [leaseStatuses, setLeaseStatuses] = useState<Record<string, string>>({});
   const [proofImageOpen, setProofImageOpen] = useState(false);
   const [status, setStatus] = useState('');
   const [month, setMonth] = useState('');
@@ -64,6 +67,7 @@ export function RenterInvoicesView() {
   const [proofTransactionCode, setProofTransactionCode] = useState('');
   const [proofNote, setProofNote] = useState('');
   const [paymentBusy, setPaymentBusy] = useState(false);
+  const [vnpayBusy, setVnpayBusy] = useState(false);
   const [disputeOpen, setDisputeOpen] = useState(false);
   const [disputeReason, setDisputeReason] = useState('');
   const [disputeBusy, setDisputeBusy] = useState(false);
@@ -104,7 +108,53 @@ export function RenterInvoicesView() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    api<PagedResponse<LeaseResponse>>('/api/leases/me?page=1&pageSize=100')
+      .then((result) =>
+        setLeaseStatuses(
+          Object.fromEntries(result.items.map((lease) => [lease.id, lease.status])),
+        ),
+      )
+      .catch(() => setLeaseStatuses({}));
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get('vnpay');
+
+    if (!result) return;
+
+    const invoiceId = params.get('invoiceId') ?? '';
+    const storageKey = `kasio:vnpay-result:${result}:${invoiceId}`;
+    const alreadyHandled = sessionStorage.getItem(storageKey) === '1';
+
+    if (!alreadyHandled) {
+      sessionStorage.setItem(storageKey, '1');
+
+      if (result === 'success') {
+        notify.created('Thanh toán VNPAY thành công');
+      } else if (result === 'failed') {
+        notify.error('Thanh toán VNPAY không thành công hoặc đã bị hủy.');
+      } else {
+        notify.error('Không xác thực được kết quả thanh toán VNPAY.');
+      }
+    }
+
+    params.delete('vnpay');
+    params.delete('invoiceId');
+    const remaining = params.toString();
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${remaining ? `?${remaining}` : ''}`,
+    );
+    router.replace('/renter/invoices', { scroll: false });
+  }, [router]);
+
   const filterCount = [status, month, year].filter(Boolean).length;
+  const selectedLeaseClosed = selected
+    ? ['Terminated', 'Cancelled'].includes(leaseStatuses[selected.leaseId] ?? '')
+    : false;
 
   function resetFilters() {
     setStatus('');
@@ -140,6 +190,25 @@ export function RenterInvoicesView() {
       notify.error(messageOf(actionFailure));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function payWithVnpay() {
+    if (!selected) return;
+
+    setVnpayBusy(true);
+    setActionError(null);
+
+    try {
+      const result = await api<{ paymentUrl: string }>(
+        `/api/invoices/${selected.id}/vnpay`,
+        { method: 'POST' },
+      );
+      window.location.href = result.paymentUrl;
+    } catch (actionFailure) {
+      setActionError(actionFailure);
+      notify.error(messageOf(actionFailure));
+      setVnpayBusy(false);
     }
   }
 
@@ -218,9 +287,19 @@ export function RenterInvoicesView() {
             INVOICE_STATUS[selected.status].label
           }`}
           actions={
-            <Button variant="ghost" onClick={() => setSelected(null)}>
-              Đóng
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="ghost"
+                icon={<RefreshCwIcon className="size-3.5" />}
+                onClick={() => void load()}
+                disabled={loading}
+              >
+                Làm mới
+              </Button>
+              <Button variant="ghost" onClick={() => setSelected(null)}>
+                Đóng
+              </Button>
+            </div>
           }
         >
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -254,9 +333,16 @@ export function RenterInvoicesView() {
                         ),
                     },
                     { label: 'Phí dịch vụ', amount: selected.serviceFee },
-                    { label: 'Phụ phí khác', amount: selected.otherFee },
-                  ].map((item) => (
-                    <TableRow key={item.label}>
+                    ...(selected.otherFeeItems?.length
+                      ? selected.otherFeeItems.map((item) => ({
+                          label: item.name
+                            ? `Phụ phí khác (${item.name})`
+                            : 'Phụ phí khác',
+                          amount: item.amount,
+                        }))
+                      : [{ label: 'Phụ phí khác', amount: selected.otherFee }]),
+                  ].map((item, index) => (
+                    <TableRow key={`${item.label}-${index}`}>
                       <TableCell>
                         <span className="block">{item.label}</span>
                         {item.hint ? (
@@ -283,11 +369,20 @@ export function RenterInvoicesView() {
             <div className="flex flex-col gap-3">
               <div className="border-line rounded-xl border px-4 py-3.5">
                 <p className="text-ink-muted text-xs">Trạng thái</p>
-                <div className="mt-1.5">
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   <Badge tone={INVOICE_STATUS[selected.status].tone}>
                     {INVOICE_STATUS[selected.status].label}
                   </Badge>
+                  {selected.isInitialPayment ? (
+                    <Badge tone="info">Kỳ đầu · 1 tháng + cọc</Badge>
+                  ) : null}
                 </div>
+                {selected.isInitialPayment ? (
+                  <p className="text-brand mt-2 text-xs">
+                    Hóa đơn nhận phòng gồm 1 tháng tiền thuê và tiền cọc. Bạn cần xác nhận biên bản
+                    check-in trước khi thanh toán.
+                  </p>
+                ) : null}
                 {selected.unconfirmedReading ? (
                   <p className="text-warn mt-2 text-xs">
                     Chỉ số điện nước do chủ trọ ghi nhận cho kỳ này.
@@ -335,19 +430,29 @@ export function RenterInvoicesView() {
                   {selected.paidAt ? ` · thanh toán ${formatDate(selected.paidAt)}` : ''}
                 </p>
                 {selected.paymentProofUrl ? (
-                  <button
-                    type="button"
-                    onClick={() => setProofImageOpen(true)}
-                    className="mt-3 block cursor-zoom-in border-0 bg-transparent p-0"
-                    aria-label="Xem ảnh minh chứng thanh toán"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={assetUrl(selected.paymentProofUrl)}
-                      alt="QR hoặc minh chứng thanh toán"
-                      className="border-line max-h-40 rounded-lg border object-contain"
-                    />
-                  </button>
+                  <div className="mt-3 flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setProofImageOpen(true)}
+                      className="block cursor-zoom-in border-0 bg-transparent p-0 text-left"
+                      aria-label="Xem ảnh minh chứng thanh toán"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={assetUrl(selected.paymentProofUrl)}
+                        alt="QR hoặc minh chứng thanh toán"
+                        className="border-line max-h-40 rounded-lg border object-contain"
+                      />
+                    </button>
+                    <a
+                      href={assetUrl(selected.paymentProofUrl)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-brand text-xs underline"
+                    >
+                      Mở ảnh minh chứng trong tab mới
+                    </a>
+                  </div>
                 ) : null}
 
                 {selected.paymentProofAmount != null ||
@@ -375,8 +480,15 @@ export function RenterInvoicesView() {
               </div>
 
               <div className="flex flex-col gap-2">
-                {selected.status === 'PendingRenterConfirmation' ||
-                (selected.status === 'Issued' && selected.unconfirmedInvoice) ? (
+                {selectedLeaseClosed ? (
+                  <p className="border-line bg-surface-alt/60 text-ink-muted rounded-xl border px-3.5 py-2.5 text-[13px]">
+                    Hợp đồng đã kết thúc — bạn chỉ có thể xem hóa đơn.
+                  </p>
+                ) : null}
+
+                {!selectedLeaseClosed &&
+                (selected.status === 'PendingRenterConfirmation' ||
+                  (selected.status === 'Issued' && selected.unconfirmedInvoice)) ? (
                   <>
                     <Button disabled={busy} onClick={() => void act(selected.id, 'confirm')}>
                       Xác nhận hóa đơn
@@ -394,20 +506,31 @@ export function RenterInvoicesView() {
                   </>
                 ) : null}
 
-                {selected.status === 'Issued' || selected.status === 'Overdue' ? (
-                  <Button
-                    disabled={busy}
-                    onClick={() => {
-                      setProofUrl('');
-                      setProofAmount(String(selected.total));
-                      setProofTransferredAt(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
-                      setProofTransactionCode('');
-                      setProofNote('');
-                      setProofOpen(true);
-                    }}
-                  >
-                    Đã chuyển khoản
-                  </Button>
+                {!selectedLeaseClosed &&
+                (selected.status === 'Issued' || selected.status === 'Overdue') ? (
+                  <>
+                    <Button
+                      loading={vnpayBusy}
+                      disabled={busy}
+                      onClick={() => void payWithVnpay()}
+                    >
+                      {vnpayBusy ? 'Đang tạo mã thanh toán…' : 'Thanh toán VNPAY'}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      disabled={busy || vnpayBusy}
+                      onClick={() => {
+                        setProofUrl('');
+                        setProofAmount(String(selected.total));
+                        setProofTransferredAt(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+                        setProofTransactionCode('');
+                        setProofNote('');
+                        setProofOpen(true);
+                      }}
+                    >
+                      Đã chuyển khoản
+                    </Button>
+                  </>
                 ) : null}
 
                 {selected.status === 'PaymentSubmitted' ? (
@@ -436,23 +559,6 @@ export function RenterInvoicesView() {
                   >
                     Tải hóa đơn PDF
                   </Button>
-                  {selected.status === 'Paid' ? (
-                    <Button
-                      variant="ghost"
-                      className="h-8 px-2.5 text-[12.5px]"
-                      onClick={() => {
-                        void downloadAuthenticated(
-                          `/api/invoices/${selected.id}/receipt`,
-                          `bien-nhan-${selected.id}.pdf`,
-                        ).catch((downloadError) => {
-                          setActionError(downloadError);
-                          notify.error(messageOf(downloadError));
-                        });
-                      }}
-                    >
-                      Tải biên nhận
-                    </Button>
-                  ) : null}
                 </div>
               </div>
             </div>
@@ -465,7 +571,7 @@ export function RenterInvoicesView() {
         description={invoices ? `${invoices.totalCount} hóa đơn.` : undefined}
       >
         <div className="border-line bg-surface-alt/55 mb-4 rounded-xl border p-3">
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-[repeat(3,minmax(0,1fr))_auto]">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-[repeat(3,minmax(0,1fr))_auto_auto]">
             <SimpleSelect
               value={status || 'all'}
               onValueChange={(value) => {
@@ -499,15 +605,22 @@ export function RenterInvoicesView() {
               options={[{ value: 'all', label: 'Theo năm' }, ...YEARS]}
               ariaLabel="Lọc theo năm"
             />
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              icon={<RotateCcwIcon className="size-3.5" />}
               onClick={resetFilters}
               disabled={filterCount === 0}
-              className="text-ink-muted hover:text-ink inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-transparent px-2 text-xs font-medium disabled:opacity-40"
             >
-              <RotateCcwIcon className="size-3.5" />
-              Xóa lọc
-            </button>
+              Xóa bộ lọc
+            </Button>
+            <Button
+              variant="ghost"
+              icon={<RefreshCwIcon className="size-3.5" />}
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              Làm mới
+            </Button>
           </div>
         </div>
         {loading && !invoices ? <Loading label="Đang tải hóa đơn…" /> : null}
@@ -547,9 +660,12 @@ export function RenterInvoicesView() {
                         {formatDateOnly(invoice.dueDate)}
                       </TableCell>
                       <TableCell>
-                        <Badge tone={INVOICE_STATUS[invoice.status].tone}>
-                          {INVOICE_STATUS[invoice.status].label}
-                        </Badge>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge tone={INVOICE_STATUS[invoice.status].tone}>
+                            {INVOICE_STATUS[invoice.status].label}
+                          </Badge>
+                          {invoice.isInitialPayment ? <Badge tone="info">Kỳ đầu</Badge> : null}
+                        </div>
                         {invoice.unconfirmedReading ? (
                           <span className="text-warn mt-1 block text-[10.5px] font-medium">
                             Chỉ số chưa xác nhận
@@ -566,10 +682,11 @@ export function RenterInvoicesView() {
                           type="button"
                           title="Xem chi tiết"
                           aria-label={`Xem chi tiết hóa đơn ${invoice.roomCode}`}
-                          className="border-line bg-surface-alt text-ink-soft hover:bg-surface-alt/70 hover:text-ink inline-grid size-8 cursor-pointer place-items-center rounded-lg border"
+                          className="border-line-strong bg-surface text-ink-soft hover:bg-surface-alt hover:text-ink inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold"
                           onClick={() => setSelected(invoice)}
                         >
-                          <EyeIcon className="size-4" />
+                          <EyeIcon className="size-3.5" />
+                          Chi tiết
                         </button>
                       </TableCell>
                     </TableRow>
@@ -600,7 +717,7 @@ export function RenterInvoicesView() {
                     onClick={() => setSelected(invoice)}
                   >
                     <EyeIcon className="size-3.5" />
-                    Xem chi tiết
+                    Chi tiết
                   </button>
                 </li>
               ))}
@@ -725,7 +842,11 @@ export function RenterInvoicesView() {
             <Button variant="ghost" onClick={() => setProofOpen(false)} disabled={paymentBusy}>
               Hủy
             </Button>
-            <Button onClick={() => void submitPayment()} disabled={paymentBusy}>
+            <Button
+              onClick={() => void submitPayment()}
+              loading={paymentBusy}
+              disabled={!proofAmount.trim()}
+            >
               {paymentBusy ? 'Đang gửi…' : 'Gửi xác nhận'}
             </Button>
           </div>

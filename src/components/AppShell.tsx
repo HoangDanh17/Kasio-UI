@@ -5,9 +5,25 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import gsap from 'gsap';
 import { MenuIcon, XIcon } from 'lucide-react';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import {
+  faBookOpen,
+  faBuilding,
+  faBullhorn,
+  faCalendarCheck,
+  faClipboardCheck,
+  faClockRotateLeft,
+  faDoorOpen,
+  faFileContract,
+  faFileInvoiceDollar,
+  faFileSignature,
+  faGaugeHigh,
+  faScrewdriverWrench,
+  faUserGroup,
+} from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '@/auth/AuthProvider';
 import { roleLabel } from '@/lib/roles';
-import { AlertIcon, BuildingIcon, ContractIcon, DoorIcon, LogoutIcon, UsersIcon } from './ui';
+import { LogoutIcon } from './ui';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { NotificationBell } from './NotificationBell';
 import { cn } from '@/lib/utils';
@@ -126,36 +142,35 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => mm.revert();
   }, [pathname]);
 
+  const navIcon = (icon: Parameters<typeof FontAwesomeIcon>[0]['icon']) => (
+    <FontAwesomeIcon icon={icon} className="size-4 shrink-0" aria-hidden="true" />
+  );
   const links: { to: string; label: string; icon: ReactNode; end?: boolean; code?: string }[] =
     isAdmin
       ? [
-          { to: '/admin/tenants', label: 'Nhà trọ', icon: <BuildingIcon /> },
-          { to: '/admin/listings', label: 'Duyệt tin', icon: <AlertIcon /> },
-          { to: '/admin/lease-templates', label: 'Mẫu hợp đồng', icon: <ContractIcon /> },
-          { to: '/audit', label: 'Nhật ký', icon: <AlertIcon /> },
+          { to: '/admin/tenants', label: 'Nhà trọ', icon: navIcon(faBuilding) },
+          { to: '/admin/listings', label: 'Duyệt tin', icon: navIcon(faClipboardCheck) },
+          { to: '/admin/lease-templates', label: 'Mẫu hợp đồng', icon: navIcon(faFileContract) },
+          { to: '/audit', label: 'Nhật ký', icon: navIcon(faClockRotateLeft) },
         ]
       : isRenter
         ? [
-            { to: '/renter/leases', label: 'Hợp đồng của tôi', icon: <ContractIcon /> },
-            { to: '/renter/invoices', label: 'Hóa đơn', icon: <ContractIcon /> },
-            { to: '/renter/tickets', label: 'Báo hư hỏng', icon: <AlertIcon /> },
+            { to: '/renter/leases', label: 'Hợp đồng của tôi', icon: navIcon(faFileSignature) },
+            { to: '/renter/invoices', label: 'Hóa đơn', icon: navIcon(faFileInvoiceDollar) },
+            { to: '/renter/house-rules', label: 'Nội quy nhà trọ', icon: navIcon(faBookOpen) },
+            { to: '/renter/tickets', label: 'Báo hư hỏng', icon: navIcon(faScrewdriverWrench) },
           ]
         : [
-            { to: '/owner', label: 'Tổng quan', icon: <BuildingIcon />, end: true },
-            { to: '/owner/rooms', label: 'Phòng', icon: <DoorIcon />, code: 'room.read' },
-            { to: '/owner/leases', label: 'Hợp đồng', icon: <ContractIcon />, code: 'lease.read' },
-            { to: '/owner/listings', label: 'Tin đăng', icon: <BuildingIcon />, code: 'listing.read' },
-            { to: '/owner/viewing-requests', label: 'Yêu cầu xem', icon: <UsersIcon />, code: 'listing.read' },
-            { to: '/owner/invoices', label: 'Hóa đơn', icon: <ContractIcon />, code: 'invoice.read' },
-            { to: '/owner/tickets', label: 'Báo hư hỏng', icon: <AlertIcon />, code: 'ticket.read' },
-            {
-              to: '/owner/lease-templates',
-              label: 'Mẫu hợp đồng',
-              icon: <ContractIcon />,
-              code: 'lease.template.manage',
-            },
-            { to: '/owner/staff', label: 'Nhân sự', icon: <UsersIcon />, code: 'user.read' },
-            { to: '/audit', label: 'Nhật ký', icon: <AlertIcon />, code: 'audit.read' },
+            { to: '/owner', label: 'Tổng quan', icon: navIcon(faGaugeHigh), end: true },
+            { to: '/owner/rooms', label: 'Phòng', icon: navIcon(faDoorOpen), code: 'room.read' },
+            { to: '/owner/leases', label: 'Hợp đồng', icon: navIcon(faFileSignature), code: 'lease.read' },
+            { to: '/owner/listings', label: 'Tin đăng', icon: navIcon(faBullhorn), code: 'listing.read' },
+            { to: '/owner/viewing-requests', label: 'Yêu cầu xem', icon: navIcon(faCalendarCheck), code: 'listing.read' },
+            { to: '/owner/invoices', label: 'Hóa đơn', icon: navIcon(faFileInvoiceDollar), code: 'invoice.read' },
+            { to: '/owner/tickets', label: 'Báo hư hỏng', icon: navIcon(faScrewdriverWrench), code: 'ticket.read' },
+            { to: '/owner/house-rules', label: 'Nội quy nhà trọ', icon: navIcon(faBookOpen) },
+            { to: '/owner/staff', label: 'Nhân sự', icon: navIcon(faUserGroup), code: 'user.read' },
+            { to: '/audit', label: 'Nhật ký', icon: navIcon(faClockRotateLeft), code: 'audit.read' },
           ]
             .filter((link) => !link.code || has(link.code))
             .filter((link) => !isManager || (link.to !== '/owner/leases' && link.to !== '/owner/listings'));
@@ -164,7 +179,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="grid min-h-dvh grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)]">
       <div
         ref={progressRef}
-        className="bg-brand fixed inset-x-0 top-0 z-[90] h-[3px] w-0 origin-left opacity-0 shadow-[0_0_10px_rgba(29,92,73,0.45)]"
+        className="bg-brand fixed inset-x-0 top-0 z-[90] h-[3px] w-0 origin-left opacity-0 shadow-[0_0_10px_rgba(15,76,92,0.45)]"
         role="progressbar"
         aria-hidden={!navigating}
         aria-label="Đang chuyển trang"
@@ -176,8 +191,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
       >
         <div className="flex items-center justify-between gap-3">
-          <Link href="/" className="text-2xl font-semibold tracking-[-0.02em] text-white no-underline">
-            Kasio<span className="text-[#6fbf9a]">.</span>
+          <Link href="/" aria-label="Kasio" className="inline-flex items-center no-underline">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/kasio-logo-nen-toi.png"
+              alt="Kasio"
+              className="h-8 w-auto rounded-md object-contain"
+            />
           </Link>
           <div className="flex items-center gap-1.5">
             <NotificationBell />
@@ -212,7 +232,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 onClick={() => setMobileNavOpen(false)}
                 className={cn(
                   'text-rail-muted hover:text-rail-ink flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 py-2.5 font-medium whitespace-nowrap no-underline transition-colors hover:bg-white/6 lg:min-h-0 lg:py-2',
-                  active && 'text-white bg-white/10 [&_svg]:text-[#8fd6b4]',
+                  active && 'text-white bg-white/10 [&_svg]:text-[#8ec6d2]',
                 )}
               >
                 {link.icon}

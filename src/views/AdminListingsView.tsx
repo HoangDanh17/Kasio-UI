@@ -1,7 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { CheckIcon, EyeIcon, SearchIcon, XIcon } from 'lucide-react';
+import {
+  CheckIcon,
+  EyeIcon,
+  RefreshCwIcon,
+  RotateCcwIcon,
+  SearchIcon,
+  XIcon,
+} from 'lucide-react';
 import { api, assetUrl, messageOf } from '@/api/client';
 import type { PagedResponse, PlatformListingResponse } from '@/api/types';
 import { FormError } from '@/components/FormError';
@@ -254,18 +261,31 @@ export function AdminListingsView() {
                 className="w-[145px]"
               />
             </label>
-            {createdFrom || createdTo ? (
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setCreatedFrom('');
-                  setCreatedTo('');
-                  setPage(1);
-                }}
-              >
-                Xóa ngày
-              </Button>
-            ) : null}
+            <Button
+              variant="ghost"
+              icon={<RotateCcwIcon className="size-3.5" />}
+              onClick={() => {
+                setSearch('');
+                setAppliedSearch('');
+                setStatus('');
+                setCreatedFrom('');
+                setCreatedTo('');
+                setPage(1);
+              }}
+              disabled={
+                !search.trim() && !appliedSearch && !status && !createdFrom && !createdTo
+              }
+            >
+              Xóa bộ lọc
+            </Button>
+            <Button
+              variant="ghost"
+              icon={<RefreshCwIcon className="size-3.5" />}
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              Làm mới
+            </Button>
           </div>
         }
       >
@@ -356,6 +376,7 @@ export function AdminListingsView() {
                         <Button
                           variant="edit"
                           className="h-8 flex-1 px-2 text-xs"
+                          icon={<RotateCcwIcon className="size-3.5" />}
                           disabled={busy}
                           onClick={() => setConfirming({ listing, action: 'reopen' })}
                         >
@@ -427,7 +448,7 @@ export function AdminListingsView() {
                         <div className="flex justify-end gap-1.5">
                           <Button
                             variant="ghost"
-                            className="h-7 px-2 text-xs"
+                            className="h-7 w-[86px] justify-center px-2 text-xs"
                             icon={<EyeIcon className="size-3.5" />}
                             onClick={() => setDetail(listing)}
                           >
@@ -436,7 +457,7 @@ export function AdminListingsView() {
                           {listing.pending ? (
                             <Button
                               variant="create"
-                              className="h-7 px-2 text-xs"
+                              className="h-7 w-[86px] justify-center px-2 text-xs"
                               icon={<CheckIcon className="size-3.5" />}
                               disabled={busy}
                               onClick={() => setConfirming({ listing, action: 'approve' })}
@@ -447,7 +468,8 @@ export function AdminListingsView() {
                           {listing.status === 'Closed' ? (
                             <Button
                               variant="edit"
-                              className="h-7 px-2 text-xs"
+                              className="h-7 w-[86px] justify-center px-2 text-xs"
+                              icon={<RotateCcwIcon className="size-3.5" />}
                               disabled={busy}
                               onClick={() => setConfirming({ listing, action: 'reopen' })}
                             >
@@ -456,7 +478,7 @@ export function AdminListingsView() {
                           ) : (
                             <Button
                               variant="danger"
-                              className="h-7 px-2 text-xs"
+                              className="h-7 w-[86px] justify-center px-2 text-xs"
                               icon={<XIcon className="size-3.5" />}
                               disabled={busy}
                               onClick={() => setConfirming({ listing, action: 'close' })}
@@ -612,6 +634,7 @@ export function AdminListingsView() {
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
                 placeholder="Ví dụ: ảnh mờ, thiếu thông tin liên hệ…"
+                disabled={busy}
               />
             </Field>
             <div className="flex justify-end gap-2">

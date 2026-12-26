@@ -5,17 +5,24 @@ import {
   BanIcon,
   CheckCircle2Icon,
   EyeIcon,
+  PencilIcon,
   ReceiptTextIcon,
+  RefreshCwIcon,
   RotateCcwIcon,
   SearchIcon,
+  Trash2Icon,
 } from 'lucide-react';
 import { ApiError, api, assetUrl, downloadAuthenticated, fieldError, messageOf } from '@/api/client';
 import type {
+  ConditionReportResponse,
+  InvoiceFeeItem,
   InvoiceResponse,
   InvoiceRoom,
   LeaseResponse,
   MeterReadingResponse,
   PagedResponse,
+  RoomResponse,
+  UpdateInvoicePayload,
 } from '@/api/types';
 import { useAuth } from '@/auth/AuthProvider';
 import { FormError } from '@/components/FormError';
@@ -77,6 +84,8 @@ const YEARS = Array.from({ length: 7 }, (_, index) => {
   return { value, label: value };
 });
 
+type FeeDraft = { name: string; amount: string };
+
 function RowAction({
   label,
   shortLabel = label,
@@ -87,9 +96,9 @@ function RowAction({
 }: {
   label: string;
   shortLabel?: string;
-  tone?: 'default' | 'success' | 'danger';
+  tone?: 'default' | 'success' | 'danger' | 'edit';
   onClick: () => void;
-  children: React.ReactNode;
+  children?: React.ReactNode;
   disabled?: boolean;
 }) {
   return (
@@ -105,7 +114,9 @@ function RowAction({
           ? 'border-success/30 bg-success-soft text-success hover:bg-success/15'
           : tone === 'danger'
             ? 'border-danger/30 bg-danger-soft text-danger hover:bg-danger/15'
-            : 'border-line-strong bg-surface text-ink-soft hover:border-ink-muted hover:bg-surface-alt hover:text-ink',
+            : tone === 'edit'
+              ? 'border-[#e5b979] bg-[#fdf1df] text-[#8a5310] hover:bg-[#fbe6c8]'
+              : 'border-line-strong bg-surface text-ink-soft hover:border-ink-muted hover:bg-surface-alt hover:text-ink',
       )}
     >
       {children}
@@ -151,17 +162,32 @@ export function OwnerInvoicesView() {
   const [waterCurrent, setWaterCurrent] = useState('');
   const [electricityUnitPrice, setElectricityUnitPrice] = useState('3500');
   const [waterUnitPrice, setWaterUnitPrice] = useState('12000');
+  const [serviceFee, setServiceFee] = useState('0');
   const [meterReplaced, setMeterReplaced] = useState(false);
   const [meterLoading, setMeterLoading] = useState(false);
   const [previousReadingNote, setPreviousReadingNote] = useState('');
-  const [otherFee, setOtherFee] = useState('');
-  const [otherFeeReason, setOtherFeeReason] = useState('');
+  const [otherFees, setOtherFees] = useState<FeeDraft[]>([]);
   const [dueDate, setDueDate] = useState('');
   const [note, setNote] = useState('');
   const [formError, setFormError] = useState<unknown>(null);
   const [readingError, setReadingError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+
+  const [editInvoice, setEditInvoice] = useState<InvoiceResponse | null>(null);
+  const [editRoomRent, setEditRoomRent] = useState('');
+  const [editElectricityPrevious, setEditElectricityPrevious] = useState('');
+  const [editElectricityCurrent, setEditElectricityCurrent] = useState('');
+  const [editWaterPrevious, setEditWaterPrevious] = useState('');
+  const [editWaterCurrent, setEditWaterCurrent] = useState('');
+  const [editElectricityUnitPrice, setEditElectricityUnitPrice] = useState('3500');
+  const [editWaterUnitPrice, setEditWaterUnitPrice] = useState('12000');
+  const [editServiceFee, setEditServiceFee] = useState('');
+  const [editOtherFees, setEditOtherFees] = useState<FeeDraft[]>([]);
+  const [editDueDate, setEditDueDate] = useState('');
+  const [editNote, setEditNote] = useState('');
+  const [editError, setEditError] = useState<unknown>(null);
+  const [editBusy, setEditBusy] = useState(false);
 
   const canCreate = has('invoice.create');
   const canConfirmPayment = has('payment.confirm');
@@ -227,8 +253,25 @@ export function OwnerInvoicesView() {
     : Math.max((Number(waterCurrent) || 0) - (Number(waterPrevious) || 0), 0);
   const electricityAmount = Math.round(electricityUsage * (Number(electricityUnitPrice) || 0));
   const waterAmount = Math.round(waterUsage * (Number(waterUnitPrice) || 0));
+  const otherFeeTotal = otherFees.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
   const totalPreview =
-    (Number(roomRent) || 0) + electricityAmount + waterAmount + (Number(otherFee) || 0);
+    (Number(roomRent) || 0) +
+    electricityAmount +
+    waterAmount +
+    (Number(serviceFee) || 0) +
+    otherFeeTotal;
+  const editElectricityUsage = Math.max(
+    (Number(editElectricityCurrent) || 0) - (Number(editElectricityPrevious) || 0),
+    0,
+  );
+  const editWaterUsage = Math.max(
+    (Number(editWaterCurrent) || 0) - (Number(editWaterPrevious) || 0),
+    0,
+  );
+  const editElectricityAmount = Math.round(
+    editElectricityUsage * (Number(editElectricityUnitPrice) || 0),
+  );
+  const editWaterAmount = Math.round(editWaterUsage * (Number(editWaterUnitPrice) || 0));
   const filterCount = [appliedSearch, status, month, year, roomId].filter(Boolean).length;
 
   useEffect(() => {
@@ -247,9 +290,15 @@ export function OwnerInvoicesView() {
   }
 
   function dueDateFor(lease: LeaseResponse, monthValue: string, yearValue: string) {
-    return toDateInput(
-      new Date(Number(yearValue), Number(monthValue) - 1, lease.paymentDueDay),
-    );
+    const year = Number(yearValue);
+    const month = Number(monthValue);
+    const daysInMonth = new Date(year, month, 0).getDate();
+    const day = lease.paymentDueDay;
+
+    // Nếu tháng không có ngày đến hạn (vd 31/02), chuyển sang ngày kế tiếp (01 tháng sau).
+    return day <= daysInMonth
+      ? toDateInput(new Date(year, month - 1, day))
+      : toDateInput(new Date(year, month, 1));
   }
 
   async function refreshUntilVisible(invoiceId: string) {
@@ -288,10 +337,10 @@ export function OwnerInvoicesView() {
     setWaterCurrent('');
     setElectricityUnitPrice('3500');
     setWaterUnitPrice('12000');
+    setServiceFee('0');
     setMeterReplaced(false);
     setPreviousReadingNote('');
-    setOtherFee('');
-    setOtherFeeReason('');
+    setOtherFees([]);
     setNote('');
     setPeriodMonth(String(now.getMonth() + 1));
     setPeriodYear(String(now.getFullYear()));
@@ -325,22 +374,45 @@ export function OwnerInvoicesView() {
       const query = new URLSearchParams({ page: '1', pageSize: '50' });
       if (lease.roomId) query.set('roomId', lease.roomId);
 
-      const result = await api<PagedResponse<MeterReadingResponse>>(
-        `/api/meter-readings?${query.toString()}`,
-      );
+      const [result, reports, room] = await Promise.all([
+        api<PagedResponse<MeterReadingResponse>>(`/api/meter-readings?${query.toString()}`),
+        api<ConditionReportResponse[]>(`/api/condition-reports?leaseId=${lease.id}`).catch(
+          () => [],
+        ),
+        lease.roomId
+          ? api<RoomResponse>(`/api/rooms/${lease.roomId}`).catch(() => null)
+          : Promise.resolve(null),
+      ]);
       const target = Number(nextYear) * 12 + Number(nextMonth);
       const previous = result.items
-        .filter((reading) => reading.periodYear * 12 + reading.periodMonth < target)
+        .filter(
+          (reading) =>
+            reading.leaseId === lease.id
+            && reading.periodYear * 12 + reading.periodMonth < target,
+        )
         .sort(
           (left, right) =>
             right.periodYear - left.periodYear || right.periodMonth - left.periodMonth,
         )[0];
+      const checkIn = reports.find(
+        (report) =>
+          report.type === 'CheckIn'
+          && (report.electricityReading != null || report.waterReading != null),
+      );
 
-      const previousElectricity = previous?.electricityCurrentReading ?? 0;
-      const previousWater = previous?.waterCurrentReading ?? 0;
+      const previousElectricity =
+        previous?.electricityCurrentReading
+        ?? checkIn?.electricityReading
+        ?? room?.electricityReading
+        ?? 0;
+      const previousWater =
+        previous?.waterCurrentReading
+        ?? checkIn?.waterReading
+        ?? room?.waterReading
+        ?? 0;
 
-      setElectricityPrevious(previousElectricity > 0 ? String(previousElectricity) : '');
-      setWaterPrevious(previousWater > 0 ? String(previousWater) : '');
+      setElectricityPrevious(String(previousElectricity));
+      setWaterPrevious(String(previousWater));
       setElectricityUnitPrice(String(previous?.electricityUnitPrice ?? 3500));
       setWaterUnitPrice(String(previous?.waterUnitPrice ?? 12000));
 
@@ -348,6 +420,16 @@ export function OwnerInvoicesView() {
         setPreviousReadingNote(
           `Kỳ ${previous.periodMonth}/${previous.periodYear}: điện ${formatNumber(previous.electricityCurrentReading)} kWh · nước ${formatNumber(previous.waterCurrentReading)} m³`,
         );
+      } else if (checkIn) {
+        setPreviousReadingNote(
+          `Lấy từ biên bản check-in: điện ${formatNumber(checkIn.electricityReading ?? 0)} kWh · nước ${formatNumber(checkIn.waterReading ?? 0)} m³`,
+        );
+      } else if (room) {
+        setPreviousReadingNote(
+          `Lấy từ chỉ số hiện tại của phòng: điện ${formatNumber(room.electricityReading ?? 0)} kWh · nước ${formatNumber(room.waterReading ?? 0)} m³`,
+        );
+      } else {
+        setPreviousReadingNote('Chưa có chỉ số kỳ trước, biên bản check-in hoặc chỉ số phòng, tính từ 0.');
       }
 
       setElectricityCurrent(String(previousElectricity));
@@ -406,13 +488,6 @@ export function OwnerInvoicesView() {
       return;
     }
 
-    if ((Number(otherFee) || 0) > 0 && !otherFeeReason.trim()) {
-      setFormError(
-        new ApiError(400, 'Vui lòng ghi rõ lý do phụ phí để người thuê biết khoản này.'),
-      );
-      return;
-    }
-
     if (!electricityCurrent.trim() || !waterCurrent.trim()) {
       failReading('Nhập chỉ số điện và nước hiện tại trước khi phát hành hóa đơn.');
       return;
@@ -435,19 +510,13 @@ export function OwnerInvoicesView() {
       return;
     }
 
-    if (meterReplaced && !note.trim() && !otherFeeReason.trim() && !previousReadingNote) {
-      setFormError(new ApiError(400, 'Ghi chú lý do thay đồng hồ để người thuê đối chiếu.'));
-      return;
-    }
-
     setBusy(true);
     setFormError(null);
 
-    const noteParts = [
-      meterReplaced ? 'Đã thay đồng hồ, chỉ số tính lại từ 0.' : '',
-      otherFeeReason.trim() ? `Phụ phí khác: ${otherFeeReason.trim()}` : '',
-      note.trim(),
-    ].filter(Boolean);
+    const feeItems: InvoiceFeeItem[] = otherFees
+      .map((item) => ({ name: item.name.trim(), amount: Number(item.amount) || 0 }))
+      .filter((item) => item.name.length > 0 || item.amount > 0);
+    const noteParts = [note.trim()].filter(Boolean);
 
     const payload = {
       leaseId,
@@ -461,8 +530,11 @@ export function OwnerInvoicesView() {
       waterUnitPrice: Number(waterUnitPrice) || 0,
       meterReplaced,
       roomRent: Number(roomRent) || 0,
-      serviceFee: 0,
-      otherFee: Number(otherFee) || 0,
+      serviceFee: Number(serviceFee) || 0,
+      otherFee: feeItems.length > 0
+        ? feeItems.reduce((sum, item) => sum + item.amount, 0)
+        : otherFeeTotal,
+      otherFees: feeItems,
       dueDate,
       note: noteParts.length > 0 ? noteParts.join('\n') : null,
     };
@@ -565,6 +637,98 @@ export function OwnerInvoicesView() {
     }
   }
 
+  function openEditInvoice(invoice: InvoiceResponse) {
+    if (invoice.status === 'Paid' || invoice.status === 'Void') return;
+
+    setEditInvoice(invoice);
+    setEditRoomRent(String(invoice.roomRent));
+    setEditElectricityPrevious(String(invoice.electricityPreviousReading ?? 0));
+    setEditElectricityCurrent(String(invoice.electricityCurrentReading ?? 0));
+    setEditWaterPrevious(String(invoice.waterPreviousReading ?? 0));
+    setEditWaterCurrent(String(invoice.waterCurrentReading ?? 0));
+    const fallbackElectricityPrice =
+      invoice.electricityUnitPrice > 0
+        ? invoice.electricityUnitPrice
+        : invoice.electricityUsage > 0 && invoice.electricity > 0
+          ? Math.round(invoice.electricity / invoice.electricityUsage)
+          : 3500;
+    const fallbackWaterPrice =
+      invoice.waterUnitPrice > 0
+        ? invoice.waterUnitPrice
+        : invoice.waterUsage > 0 && invoice.water > 0
+          ? Math.round(invoice.water / invoice.waterUsage)
+          : 12000;
+    setEditElectricityUnitPrice(String(fallbackElectricityPrice));
+    setEditWaterUnitPrice(String(fallbackWaterPrice));
+    setEditServiceFee(String(invoice.serviceFee));
+    setEditOtherFees(
+      invoice.otherFeeItems?.length
+        ? invoice.otherFeeItems.map((item) => ({
+            name: item.name,
+            amount: String(item.amount),
+          }))
+        : invoice.otherFee > 0
+          ? [{ name: 'Phụ phí khác', amount: String(invoice.otherFee) }]
+          : [],
+    );
+    setEditDueDate(invoice.dueDate.slice(0, 10));
+    setEditNote(invoice.note ?? '');
+    setEditError(null);
+  }
+
+  async function saveInvoiceEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editInvoice) return;
+
+    if (!editDueDate) {
+      setEditError(new ApiError(400, 'Chọn hạn thanh toán.'));
+      return;
+    }
+
+    setEditBusy(true);
+    setEditError(null);
+
+    const feeItems: InvoiceFeeItem[] = editOtherFees
+      .map((item) => ({
+        name: item.name.trim(),
+        amount: Number(item.amount) || 0,
+      }))
+      .filter((item) => item.name.length > 0 || item.amount > 0);
+
+    try {
+      const updated = await api<InvoiceResponse>(`/api/invoices/${editInvoice.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          roomRent: Number(editRoomRent) || 0,
+          electricity: editElectricityAmount,
+          water: editWaterAmount,
+          serviceFee: Number(editServiceFee) || 0,
+          otherFee: feeItems.reduce((sum, item) => sum + item.amount, 0),
+          otherFees: feeItems,
+          dueDate: editDueDate,
+          note: editNote.trim() || null,
+          electricityPreviousReading: Number(editElectricityPrevious) || 0,
+          electricityCurrentReading: Number(editElectricityCurrent) || 0,
+          waterPreviousReading: Number(editWaterPrevious) || 0,
+          waterCurrentReading: Number(editWaterCurrent) || 0,
+          electricityUnitPrice: Number(editElectricityUnitPrice) || 0,
+          waterUnitPrice: Number(editWaterUnitPrice) || 0,
+        } satisfies UpdateInvoicePayload),
+      });
+      setEditInvoice(null);
+      setDetail((current) => (current?.id === updated.id ? updated : current));
+      notify.updated('Đã cập nhật hóa đơn', {
+        description: 'Hóa đơn quay về trạng thái chờ người thuê xác nhận.',
+      });
+      await load();
+    } catch (saveError) {
+      setEditError(saveError);
+      notify.error(messageOf(saveError));
+    } finally {
+      setEditBusy(false);
+    }
+  }
+
   async function confirmPendingAction() {
     if (!pendingAction) return;
 
@@ -599,6 +763,7 @@ export function OwnerInvoicesView() {
           description="Chọn hợp đồng, nhập chỉ số điện nước hiện tại. Hệ thống tự lấy chỉ số kỳ trước, tính tiêu thụ và gửi hóa đơn cho người thuê xác nhận."
         >
           <form className="flex flex-col gap-1" onSubmit={submit} noValidate>
+            <fieldset disabled={busy} className="contents">
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
               <Field
                 id="invoice-lease"
@@ -771,6 +936,18 @@ export function OwnerInvoicesView() {
                       disabled={!unlocked}
                     />
                   </Field>
+                  <Field
+                    id="invoice-service-fee"
+                    label="Phí dịch vụ (VND)"
+                    error={fieldError(fields, 'ServiceFee')}
+                  >
+                    <MoneyInput
+                      id="invoice-service-fee"
+                      value={serviceFee}
+                      onChange={setServiceFee}
+                      disabled={!unlocked}
+                    />
+                  </Field>
                   <label className="flex items-center gap-2 text-[13px] xl:col-span-4">
                     <input
                       type="checkbox"
@@ -796,39 +973,84 @@ export function OwnerInvoicesView() {
                   <Badge tone="warn">Chỉ số chờ người thuê xác nhận</Badge>
                 </div>
               </div>
-              <Field
-                id="invoice-other"
-                label="Phụ phí khác (VND)"
-                hint="Để trống nếu không có. Nếu có, phải ghi rõ lý do bên dưới."
-              >
-                <MoneyInput
-                  id="invoice-other"
-                  value={otherFee}
-                  onChange={setOtherFee}
-                  placeholder="0"
-                  disabled={!unlocked}
-                />
-              </Field>
-
-              <Field
-                id="invoice-other-reason"
-                label="Lý do phụ phí"
-                hint="Hiển thị cho người thuê, ví dụ: thay bóng đèn, phí gửi xe tháng."
-                className="xl:col-span-2"
-              >
-                <Input
-                  id="invoice-other-reason"
-                  value={otherFeeReason}
-                  onChange={(event) => setOtherFeeReason(event.target.value)}
-                  placeholder="Ghi rõ khoản phụ phí để người thuê đối chiếu…"
-                  disabled={!unlocked || (Number(otherFee) || 0) === 0}
-                />
-              </Field>
+              <div className="border-line bg-surface-alt/60 rounded-xl border p-3.5 xl:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-ink-soft text-[13px] font-semibold">Phụ phí khác</p>
+                    <p className="text-ink-muted mt-0.5 text-xs">
+                      Thêm từng khoản phụ phí gồm tên và số tiền. Không bắt buộc.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    icon={<PlusIcon />}
+                    onClick={() => setOtherFees([...otherFees, { name: '', amount: '' }])}
+                    disabled={!unlocked}
+                  >
+                    Thêm phụ phí
+                  </Button>
+                </div>
+                {otherFees.length > 0 ? (
+                  <div className="mt-3 flex flex-col gap-2">
+                    {otherFees.map((fee, index) => (
+                      <div
+                        key={index}
+                        className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_170px_auto]"
+                      >
+                        <Input
+                          value={fee.name}
+                          onChange={(event) =>
+                            setOtherFees(
+                              otherFees.map((item, itemIndex) =>
+                                itemIndex === index
+                                  ? { ...item, name: event.target.value }
+                                  : item,
+                              ),
+                            )
+                          }
+                          placeholder="Tên phụ phí (VD: phí gửi xe)"
+                          aria-label={`Tên phụ phí ${index + 1}`}
+                          disabled={!unlocked}
+                        />
+                        <MoneyInput
+                          value={fee.amount}
+                          onChange={(amount) =>
+                            setOtherFees(
+                              otherFees.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, amount } : item,
+                              ),
+                            )
+                          }
+                          placeholder="0"
+                          aria-label={`Số tiền phụ phí ${index + 1}`}
+                          disabled={!unlocked}
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Xóa phụ phí ${index + 1}`}
+                          onClick={() =>
+                            setOtherFees(otherFees.filter((_, itemIndex) => itemIndex !== index))
+                          }
+                          disabled={!unlocked}
+                          className="border-danger/25 bg-danger-soft text-danger hover:bg-danger/15 inline-flex size-10 cursor-pointer items-center justify-center rounded-lg border disabled:opacity-50"
+                        >
+                          <Trash2Icon className="size-4" />
+                        </button>
+                      </div>
+                    ))}
+                    <p className="text-ink-muted text-right text-xs">
+                      Tổng phụ phí:{' '}
+                      <strong className="text-ink tabular-nums">{formatMoney(otherFeeTotal)}</strong>
+                    </p>
+                  </div>
+                ) : null}
+              </div>
 
               <Field
                 id="invoice-note"
                 label="Ghi chú"
-                hint="Ghi chú hiển thị cho người thuê khi xem hóa đơn."
+                hint="Ghi chú hiển thị cho người thuê khi xem hóa đơn (có thể ghi lý do phụ phí tại đây)."
                 className="xl:col-span-2"
               >
                 <Textarea
@@ -860,6 +1082,7 @@ export function OwnerInvoicesView() {
                 ElectricityUnitPrice: 'Đơn giá điện',
                 WaterUnitPrice: 'Đơn giá nước',
                 RoomRent: 'Tiền phòng',
+                ServiceFee: 'Phí dịch vụ',
                 OtherFee: 'Phụ phí khác',
                 Note: 'Ghi chú',
               }}
@@ -869,7 +1092,16 @@ export function OwnerInvoicesView() {
               <span className="text-ink-muted text-[13px]">
                 Tổng hóa đơn{' '}
                 <span className="text-ink-muted text-[11.5px]">
-                  · Điện {formatMoney(electricityAmount)} · Nước {formatMoney(waterAmount)}
+                  · Điện {formatMoney(electricityAmount)} · Nước {formatMoney(waterAmount)} ·
+                  Phí dịch vụ {formatMoney(Number(serviceFee) || 0)}
+                  {otherFeeTotal > 0
+                    ? ` · Phụ phí khác${otherFees.some((fee) => fee.name.trim())
+                        ? ` (${otherFees
+                            .map((fee) => fee.name.trim())
+                            .filter(Boolean)
+                            .join(', ')})`
+                        : ''} ${formatMoney(otherFeeTotal)}`
+                    : ''}
                 </span>
               </span>
               <strong className="text-lg tabular-nums">{formatMoney(totalPreview)}</strong>
@@ -883,6 +1115,7 @@ export function OwnerInvoicesView() {
                 Hủy
               </Button>
             </div>
+            </fieldset>
           </form>
         </Section>
       ) : null}
@@ -971,15 +1204,22 @@ export function OwnerInvoicesView() {
             />
             </div>
 
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              icon={<RotateCcwIcon className="size-3.5" />}
               onClick={resetFilters}
               disabled={filterCount === 0}
-              className="text-ink-muted hover:text-ink inline-flex h-10 min-w-[84px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-transparent px-2 text-xs font-medium whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <RotateCcwIcon className="size-3.5" />
-              Xóa lọc
-            </button>
+              Xóa bộ lọc
+            </Button>
+            <Button
+              variant="ghost"
+              icon={<RefreshCwIcon className="size-3.5" />}
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              Làm mới
+            </Button>
           </div>
           <p className="text-ink-muted mt-2 text-xs">
             {filterCount > 0
@@ -1067,6 +1307,18 @@ export function OwnerInvoicesView() {
                           >
                             <EyeIcon className="size-3.5" />
                           </RowAction>
+                          {canCreate &&
+                          (invoice.status === 'PendingRenterConfirmation' ||
+                            invoice.status === 'Disputed') ? (
+                            <RowAction
+                              label="Sửa hóa đơn"
+                              shortLabel="Sửa"
+                              tone="edit"
+                              onClick={() => openEditInvoice(invoice)}
+                            >
+                              <PencilIcon className="size-3.5" />
+                            </RowAction>
+                          ) : null}
                           {canConfirmPayment &&
                           (invoice.status === 'Issued' ||
                             invoice.status === 'PaymentSubmitted' ||
@@ -1128,6 +1380,28 @@ export function OwnerInvoicesView() {
                       >
                         <EyeIcon className="size-3.5" />
                       </RowAction>
+                      {canCreate &&
+                      (invoice.status === 'PendingRenterConfirmation' ||
+                        invoice.status === 'Disputed') ? (
+                        <RowAction
+                          label="Sửa hóa đơn"
+                          shortLabel="Sửa"
+                          tone="edit"
+                          onClick={() => openEditInvoice(invoice)}
+                        >
+                          <PencilIcon className="size-3.5" />
+                        </RowAction>
+                      ) : null}
+                      {canCreate && invoice.status !== 'Paid' && invoice.status !== 'Void' ? (
+                        <RowAction
+                          label="Hủy hóa đơn"
+                          shortLabel="Hủy"
+                          tone="danger"
+                          onClick={() => setPendingAction({ invoice, action: 'void' })}
+                        >
+                          <BanIcon className="size-3.5" />
+                        </RowAction>
+                      ) : null}
                       {canConfirmPayment &&
                       (invoice.status === 'Issued' ||
                         invoice.status === 'PaymentSubmitted' ||
@@ -1199,9 +1473,16 @@ export function OwnerInvoicesView() {
                       ),
                   },
                   { label: 'Phí dịch vụ', amount: detail.serviceFee },
-                  { label: 'Phụ phí khác', amount: detail.otherFee },
-                ].map((item) => (
-                  <div key={item.label} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                  ...(detail.otherFeeItems?.length
+                    ? detail.otherFeeItems.map((item) => ({
+                        label: item.name
+                          ? `Phụ phí khác (${item.name})`
+                          : 'Phụ phí khác',
+                        amount: item.amount,
+                      }))
+                    : [{ label: 'Phụ phí khác', amount: detail.otherFee }]),
+                ].map((item, index) => (
+                  <div key={`${item.label}-${index}`} className="flex items-center justify-between gap-3 px-4 py-2.5">
                     <span>
                       <span className="text-ink-muted block text-[13px]">{item.label}</span>
                       {item.hint ? (
@@ -1266,19 +1547,29 @@ export function OwnerInvoicesView() {
                   QR / minh chứng thanh toán
                 </p>
                 {detail.paymentProofUrl ? (
-                  <button
-                    type="button"
-                    onClick={() => setProofOpen(true)}
-                    className="cursor-zoom-in border-0 bg-transparent p-0"
-                    aria-label="Xem ảnh minh chứng thanh toán"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={assetUrl(detail.paymentProofUrl)}
-                      alt="QR hoặc minh chứng thanh toán"
-                      className="max-h-72 rounded-lg border object-contain"
-                    />
-                  </button>
+                  <div className="flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setProofOpen(true)}
+                      className="cursor-zoom-in border-0 bg-transparent p-0 text-left"
+                      aria-label="Xem ảnh minh chứng thanh toán"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={assetUrl(detail.paymentProofUrl)}
+                        alt="QR hoặc minh chứng thanh toán"
+                        className="max-h-72 rounded-lg border object-contain"
+                      />
+                    </button>
+                    <a
+                      href={assetUrl(detail.paymentProofUrl)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-brand text-xs underline"
+                    >
+                      Mở ảnh minh chứng trong tab mới
+                    </a>
+                  </div>
                 ) : (
                   <div className="border-line text-ink-muted grid min-h-28 place-items-center rounded-lg border border-dashed px-4 text-center text-xs">
                     Chưa có ảnh QR hoặc minh chứng chuyển khoản cho hóa đơn này.
@@ -1406,23 +1697,6 @@ export function OwnerInvoicesView() {
                 >
                   Tải hóa đơn PDF
                 </Button>
-                {detail.status === 'Paid' ? (
-                  <Button
-                    variant="ghost"
-                    disabled={actionBusy}
-                    onClick={() => {
-                      void downloadAuthenticated(
-                        `/api/invoices/${detail.id}/receipt`,
-                        `bien-nhan-${detail.id}.pdf`,
-                      ).catch((downloadError) => {
-                        setActionError(downloadError);
-                        notify.error(messageOf(downloadError));
-                      });
-                    }}
-                  >
-                    Tải biên nhận
-                  </Button>
-                ) : null}
                 {canConfirmPayment &&
                 (detail.status === 'Issued' ||
                   detail.status === 'PaymentSubmitted' ||
@@ -1435,6 +1709,18 @@ export function OwnerInvoicesView() {
                     icon={<CheckCircle2Icon className="size-4" />}
                   >
                     Xác nhận đã thu
+                  </Button>
+                ) : null}
+                {canCreate &&
+                (detail.status === 'PendingRenterConfirmation' ||
+                  detail.status === 'Disputed') ? (
+                  <Button
+                    variant="edit"
+                    onClick={() => openEditInvoice(detail)}
+                    disabled={actionBusy}
+                    icon={<PencilIcon className="size-4" />}
+                  >
+                    Sửa hóa đơn
                   </Button>
                 ) : null}
                 {canCreate && detail.status !== 'Paid' && detail.status !== 'Void' ? (
@@ -1450,6 +1736,238 @@ export function OwnerInvoicesView() {
               </div>
             </>
           ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(editInvoice)}
+        onOpenChange={(open) => (!open ? setEditInvoice(null) : undefined)}
+      >
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Sửa hóa đơn {editInvoice?.roomCode}</DialogTitle>
+            <DialogDescription>
+              Kỳ {editInvoice?.periodMonth}/{editInvoice?.periodYear}. Sau khi sửa, hóa đơn quay về
+              trạng thái chờ người thuê xác nhận. Hóa đơn đã thanh toán không thể sửa.
+            </DialogDescription>
+          </DialogHeader>
+          <form className="flex flex-col gap-1" onSubmit={saveInvoiceEdit} noValidate>
+            <fieldset disabled={editBusy} className="contents">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field id="edit-invoice-rent" label="Tiền phòng (VND)" required>
+                <MoneyInput
+                  id="edit-invoice-rent"
+                  value={editRoomRent}
+                  onChange={setEditRoomRent}
+                  disabled={editBusy}
+                />
+              </Field>
+              <Field id="edit-invoice-due" label="Hạn thanh toán" required>
+                <DateInput
+                  id="edit-invoice-due"
+                  value={editDueDate}
+                  onChange={(event) => setEditDueDate(event.target.value)}
+                  disabled={editBusy}
+                />
+              </Field>
+              <div className="border-line bg-surface-alt/50 rounded-xl border p-3.5 sm:col-span-2">
+                <p className="text-ink-soft text-[13px] font-semibold">
+                  Chỉ số điện nước & đơn giá
+                </p>
+                <p className="text-ink-muted mt-0.5 text-xs">
+                  Tiền điện và tiền nước được tính tự động từ chênh lệch chỉ số và đơn giá.
+                </p>
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <Field id="edit-invoice-electricity-previous" label="Điện trước (kWh)">
+                    <Input
+                      id="edit-invoice-electricity-previous"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={editElectricityPrevious}
+                      onChange={(event) => setEditElectricityPrevious(event.target.value)}
+                      disabled={editBusy}
+                    />
+                  </Field>
+                  <Field id="edit-invoice-electricity-current" label="Điện hiện tại (kWh)">
+                    <Input
+                      id="edit-invoice-electricity-current"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={editElectricityCurrent}
+                      onChange={(event) => setEditElectricityCurrent(event.target.value)}
+                      disabled={editBusy}
+                    />
+                  </Field>
+                  <Field id="edit-invoice-electricity-price" label="Đơn giá điện (VND/kWh)">
+                    <MoneyInput
+                      id="edit-invoice-electricity-price"
+                      value={editElectricityUnitPrice}
+                      onChange={setEditElectricityUnitPrice}
+                      disabled={editBusy}
+                    />
+                  </Field>
+                  <Field id="edit-invoice-water-previous" label="Nước trước (m³)">
+                    <Input
+                      id="edit-invoice-water-previous"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={editWaterPrevious}
+                      onChange={(event) => setEditWaterPrevious(event.target.value)}
+                      disabled={editBusy}
+                    />
+                  </Field>
+                  <Field id="edit-invoice-water-current" label="Nước hiện tại (m³)">
+                    <Input
+                      id="edit-invoice-water-current"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={editWaterCurrent}
+                      onChange={(event) => setEditWaterCurrent(event.target.value)}
+                      disabled={editBusy}
+                    />
+                  </Field>
+                  <Field id="edit-invoice-water-price" label="Đơn giá nước (VND/m³)">
+                    <MoneyInput
+                      id="edit-invoice-water-price"
+                      value={editWaterUnitPrice}
+                      onChange={setEditWaterUnitPrice}
+                      disabled={editBusy}
+                    />
+                  </Field>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-[12.5px]">
+                  <span>
+                    Điện tiêu thụ: <strong className="tabular-nums">{formatNumber(editElectricityUsage)} kWh</strong>
+                    {' · '}
+                    <strong className="tabular-nums">{formatMoney(editElectricityAmount)}</strong>
+                  </span>
+                  <span>
+                    Nước tiêu thụ: <strong className="tabular-nums">{formatNumber(editWaterUsage)} m³</strong>
+                    {' · '}
+                    <strong className="tabular-nums">{formatMoney(editWaterAmount)}</strong>
+                  </span>
+                </div>
+              </div>
+              <Field id="edit-invoice-service" label="Phí dịch vụ (VND)">
+                <MoneyInput
+                  id="edit-invoice-service"
+                  value={editServiceFee}
+                  onChange={setEditServiceFee}
+                  disabled={editBusy}
+                />
+              </Field>
+              <div className="sm:col-span-2">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-ink-soft text-[13px] font-semibold">Phụ phí khác</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    icon={<PlusIcon />}
+                    onClick={() => setEditOtherFees([...editOtherFees, { name: '', amount: '' }])}
+                    disabled={editBusy}
+                  >
+                    Thêm phụ phí
+                  </Button>
+                </div>
+                {editOtherFees.length > 0 ? (
+                  <div className="flex flex-col gap-2">
+                    {editOtherFees.map((fee, index) => (
+                      <div
+                        key={index}
+                        className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_150px_auto]"
+                      >
+                        <Input
+                          value={fee.name}
+                          onChange={(event) =>
+                            setEditOtherFees(
+                              editOtherFees.map((item, itemIndex) =>
+                                itemIndex === index
+                                  ? { ...item, name: event.target.value }
+                                  : item,
+                              ),
+                            )
+                          }
+                          placeholder="Tên phụ phí"
+                          aria-label={`Tên phụ phí ${index + 1}`}
+                          disabled={editBusy}
+                        />
+                        <MoneyInput
+                          value={fee.amount}
+                          onChange={(amount) =>
+                            setEditOtherFees(
+                              editOtherFees.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, amount } : item,
+                              ),
+                            )
+                          }
+                          placeholder="0"
+                          aria-label={`Số tiền phụ phí ${index + 1}`}
+                          disabled={editBusy}
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Xóa phụ phí ${index + 1}`}
+                          onClick={() =>
+                            setEditOtherFees(
+                              editOtherFees.filter((_, itemIndex) => itemIndex !== index),
+                            )
+                          }
+                          disabled={editBusy}
+                          className="border-danger/25 bg-danger-soft text-danger hover:bg-danger/15 inline-flex size-10 cursor-pointer items-center justify-center rounded-lg border disabled:opacity-50"
+                        >
+                          <Trash2Icon className="size-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+              <Field id="edit-invoice-note" label="Ghi chú" className="sm:col-span-2">
+                <Textarea
+                  id="edit-invoice-note"
+                  rows={3}
+                  value={editNote}
+                  onChange={(event) => setEditNote(event.target.value)}
+                  disabled={editBusy}
+                />
+              </Field>
+            </div>
+            <FormError
+              error={editError}
+              labels={{
+                RoomRent: 'Tiền phòng',
+                ElectricityPreviousReading: 'Điện trước',
+                ElectricityCurrentReading: 'Điện hiện tại',
+                WaterPreviousReading: 'Nước trước',
+                WaterCurrentReading: 'Nước hiện tại',
+                ElectricityUnitPrice: 'Đơn giá điện',
+                WaterUnitPrice: 'Đơn giá nước',
+                Electricity: 'Tiền điện',
+                Water: 'Tiền nước',
+                ServiceFee: 'Phí dịch vụ',
+                DueDate: 'Hạn thanh toán',
+                OtherFees: 'Phụ phí khác',
+                Note: 'Ghi chú',
+              }}
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="ghost" type="button" onClick={() => setEditInvoice(null)} disabled={editBusy}>
+                Hủy
+              </Button>
+              <Button type="submit" loading={editBusy} disabled={!editDueDate}>
+                Lưu thay đổi
+              </Button>
+            </div>
+            </fieldset>
+          </form>
         </DialogContent>
       </Dialog>
 

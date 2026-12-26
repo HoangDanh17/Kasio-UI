@@ -9,6 +9,7 @@ import type {
   PagedResponse,
   UnreadNotificationCount,
 } from '@/api/types';
+import { createRealtimeConnection } from '@/lib/realtime';
 import { cn } from '@/lib/utils';
 
 export function NotificationBell() {
@@ -52,6 +53,34 @@ export function NotificationBell() {
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('focus', onFocus);
+    };
+  }, [loadCount]);
+
+  useEffect(() => {
+    const connection = createRealtimeConnection('/hubs/notifications');
+
+    connection.on('NotificationCreated', (notification: NotificationResponse) => {
+      setItems((current) => {
+        if (current.some((entry) => entry.id === notification.id)) {
+          return current;
+        }
+
+        return [notification, ...current].slice(0, 8);
+      });
+      void loadCount();
+    });
+
+    connection.onreconnected(() => {
+      void loadCount();
+    });
+
+    connection.start().catch(() => {
+      // SignalR lỗi thì fallback polling 30s phía trên vẫn hoạt động.
+    });
+
+    return () => {
+      connection.off('NotificationCreated');
+      void connection.stop();
     };
   }, [loadCount]);
 

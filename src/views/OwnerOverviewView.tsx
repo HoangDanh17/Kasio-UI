@@ -36,7 +36,7 @@ function StatCard({
     <div
       className={
         tone === 'ok'
-          ? 'rounded-xl border border-[#cfe5da] bg-success-soft/35 px-4 py-3.5'
+          ? 'border-brand/20 bg-brand-soft/45 rounded-xl border px-4 py-3.5'
           : tone === 'warn'
             ? 'rounded-xl border border-[#ecd6a9] bg-warn-soft/35 px-4 py-3.5'
             : 'border-line bg-surface rounded-xl border px-4 py-3.5'

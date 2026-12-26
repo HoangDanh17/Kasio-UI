@@ -8,7 +8,7 @@ export default function AdminLeaseTemplatesPage() {
         endpoint="/api/platform/lease-templates"
         scope="System"
         title="Mẫu hợp đồng hệ thống"
-        description="Bộ điều khoản mẫu dùng chung cho mọi nhà trọ. Chủ trọ có thể dùng mẫu này hoặc tạo mẫu riêng."
+        description="Mẫu hợp đồng do Admin tạo sẵn và áp dụng cho toàn hệ thống. Chủ trọ chỉ chọn mẫu khi lập hợp đồng, không tự tạo mẫu."
       />
     </Protected>
   );

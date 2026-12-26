@@ -4,11 +4,12 @@ import { buttonVariants } from '@/components/ui/button';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { EyeIcon, RotateCcwIcon, SearchIcon } from 'lucide-react';
+import { EyeIcon, RefreshCwIcon, RotateCcwIcon, SearchIcon } from 'lucide-react';
 import { api, messageOf } from '@/api/client';
 import type { PagedResponse, PlatformTenantResponse } from '@/api/types';
 import {
   Badge,
+  Button,
   DateInput,
   EmptyState,
   ErrorNote,
@@ -143,7 +144,7 @@ export function AdminTenantsView() {
                 className="pl-9"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Tìm theo tên, chủ trọ, email…"
+                placeholder="Tìm theo tên, chủ trọ, email, SĐT…"
                 aria-label="Tìm nhà trọ"
               />
             </label>
@@ -211,15 +212,22 @@ export function AdminTenantsView() {
                 aria-label="Ngày tạo đến"
               />
             </label>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              icon={<RotateCcwIcon className="size-3.5" />}
               onClick={resetFilters}
               disabled={activeFilterCount === 0}
-              className="text-ink-muted hover:text-ink inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-medium whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <RotateCcwIcon className="size-3.5" />
               Xóa bộ lọc
-            </button>
+            </Button>
+            <Button
+              variant="ghost"
+              icon={<RefreshCwIcon className="size-3.5" />}
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              Làm mới
+            </Button>
           </div>
 
           <div className="text-ink-muted mt-2.5 flex flex-wrap items-center gap-2 text-xs">

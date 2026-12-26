@@ -180,9 +180,10 @@ export function LoginView() {
       <section className="bg-rail text-rail-ink flex flex-col gap-6 px-6 py-7 lg:px-16 lg:py-16">
         <Link
           href="/marketplace"
-          className="login-wordmark w-fit text-[28px] font-semibold tracking-[-0.03em] text-white no-underline transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+          className="login-wordmark w-fit no-underline transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
         >
-          Kasio<span className="text-[#6fbf9a]">.</span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/kasio-logo-nen-toi.png" alt="Kasio" className="h-11 w-auto rounded-lg object-contain" />
         </Link>
         <p className="login-claim mt-[8vh] text-[34px] leading-[1.08] font-semibold tracking-[-0.035em] text-white lg:mt-[20vh] lg:text-[46px]">
           Bàn giao nhà trọ,
@@ -195,7 +196,7 @@ export function LoginView() {
         </p>
         <Link
           href="/marketplace"
-          className="login-marketplace border-line-strong hover:border-ink-muted mt-2 inline-flex w-fit items-center gap-2.5 rounded-xl border bg-white px-5 py-3.5 text-[14px] font-semibold text-[#12211a] no-underline shadow-sm transition-colors hover:bg-[#e6f2ec] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white lg:mt-4"
+          className="login-marketplace border-line-strong hover:border-ink-muted hover:bg-brand-soft mt-2 inline-flex w-fit items-center gap-2.5 rounded-xl border bg-white px-5 py-3.5 text-[14px] font-semibold text-[#12211a] no-underline shadow-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white lg:mt-4"
         >
           Xem tin đăng marketplace
           <ArrowRightIcon className="size-4" aria-hidden="true" />
@@ -204,7 +205,7 @@ export function LoginView() {
 
       <section className="bg-bg flex items-center justify-center px-5 pt-7 pb-12 lg:p-10">
         <form className="login-form flex w-full max-w-[380px] flex-col gap-1" onSubmit={submit} noValidate>
-          <h1 className="text-2xl tracking-[-0.02em]">Đăng nhập</h1>
+          <h1 className="text-[30px] font-extrabold tracking-[-0.03em]">Đăng nhập</h1>
           <p className="text-ink-muted mt-1 mb-4">
             {isRenter
               ? renterMethod === 'otp'
@@ -215,6 +216,7 @@ export function LoginView() {
               : 'Dùng tài khoản chủ trọ, nhân sự hoặc quản trị viên.'}
           </p>
 
+          <fieldset disabled={busy} className="contents">
           <div className="border-line bg-surface mb-4 grid grid-cols-2 gap-1 rounded-xl border p-1">
             <button
               type="button"
@@ -405,15 +407,25 @@ export function LoginView() {
               </p>
             )
           ) : (
-            <Field id="login-password" label="Mật khẩu" required>
-              <PasswordInput
-                id="login-password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                placeholder="Nhập mật khẩu của bạn"
-              />
-            </Field>
+            <>
+              <Field id="login-password" label="Mật khẩu" required>
+                <PasswordInput
+                  id="login-password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder="Nhập mật khẩu của bạn"
+                />
+              </Field>
+              <div className="mb-2 flex justify-end">
+                <Link
+                  href="/forgot-password"
+                  className="text-brand text-[12.5px] font-semibold underline underline-offset-[3px]"
+                >
+                  Quên mật khẩu?
+                </Link>
+              </div>
+            </>
           )}
 
           <Button type="submit" loading={busy} disabled={!canSubmit} className="w-full">
@@ -427,6 +439,7 @@ export function LoginView() {
           </Button>
             </>
           ) : null}
+          </fieldset>
 
         </form>
       </section>

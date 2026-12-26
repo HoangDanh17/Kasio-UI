@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Field, SearchableSelect } from '@/components/ui';
+import { cn } from '@/lib/utils';
 
 type Province = {
   name: string;
@@ -62,6 +63,8 @@ export function VietnamAddressFields({
   ward,
   provinceError,
   wardError,
+  required = true,
+  className,
   onChange,
 }: {
   idPrefix?: string;
@@ -69,6 +72,8 @@ export function VietnamAddressFields({
   ward: string;
   provinceError?: string;
   wardError?: string;
+  required?: boolean;
+  className?: string;
   onChange: (patch: { province?: string; ward?: string }) => void;
 }) {
   const [provinces, setProvinces] = useState<Province[] | null>(null);
@@ -167,11 +172,11 @@ export function VietnamAddressFields({
       : 'Chọn phường / xã';
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+    <div className={cn('grid grid-cols-1 gap-4 lg:grid-cols-2', className)}>
       <Field
         id={`${idPrefix}-province`}
         label="Tỉnh / thành phố"
-        required
+        required={required}
         error={provinceError}
         hint={
           loadError ? (
@@ -203,7 +208,7 @@ export function VietnamAddressFields({
       <Field
         id={`${idPrefix}-ward`}
         label="Phường / xã"
-        required
+        required={required}
         error={wardError}
         hint="Chỉ hiển thị phường/xã thuộc tỉnh đã chọn. Gõ để tìm nhanh."
       >

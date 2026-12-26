@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { PhoneIcon, SearchIcon } from 'lucide-react';
+import { PhoneIcon, RefreshCwIcon, RotateCcwIcon, SearchIcon } from 'lucide-react';
 import { api, messageOf } from '@/api/client';
 import type { PagedResponse, ViewingRequestResponse } from '@/api/types';
 import {
@@ -193,6 +193,29 @@ export function OwnerViewingRequestsView() {
                 aria-label="Lọc đến ngày"
               />
             </div>
+            <Button
+              variant="ghost"
+              icon={<RotateCcwIcon className="size-3.5" />}
+              onClick={() => {
+                setSearch('');
+                setAppliedSearch('');
+                setStatus('');
+                setFrom('');
+                setTo('');
+                setPage(1);
+              }}
+              disabled={!search.trim() && !appliedSearch && !status && !from && !to}
+            >
+              Xóa bộ lọc
+            </Button>
+            <Button
+              variant="ghost"
+              icon={<RefreshCwIcon className="size-3.5" />}
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              Làm mới
+            </Button>
           </div>
         }
       >

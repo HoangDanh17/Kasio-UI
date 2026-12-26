@@ -1,9 +1,3 @@
-export type TokenResponse = {
-  accessToken: string;
-  refreshToken: string;
-  expiresAt: string;
-};
-
 export type RenterOtpRequestedResponse = {
   expiresInSeconds: number;
   resendAfterSeconds: number;
@@ -17,6 +11,7 @@ export type UserResponse = {
   email: string;
   phoneNumber: string;
   address: string;
+  idNumber: string | null;
   gender: Gender;
   dob: string;
   roleId: string;
@@ -117,9 +112,14 @@ export type RoomResponse = {
   area: number;
   rent: number;
   deposit: number;
+  electricityReading: number;
+  waterReading: number;
   amenities: RoomAmenity[];
   images: string[];
   status: RoomStatus;
+  activeLeaseId: string | null;
+  representativeFullName: string | null;
+  occupantCount: number;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -131,7 +131,34 @@ export type LeaseStatus =
   | 'Active'
   | 'EndingSoon'
   | 'Terminated'
-  | 'Cancelled';
+  | 'Cancelled'
+  | 'PendingActivation';
+
+export type LeaseConfirmPreviewResponse = {
+  leaseId: string;
+  status: LeaseStatus;
+  tenantName: string;
+  renterFullName: string;
+  renterEmail: string;
+  renterPhone: string;
+  renterIdNumber: string;
+  renterAddress: string;
+  roomCode: string;
+  roomArea: number;
+  propertyName: string;
+  propertyAddress: string;
+  ownerFullName: string;
+  ownerPhone: string;
+  startDate: string;
+  endDate: string;
+  rent: number;
+  deposit: number;
+  billingCycle: string;
+  paymentDueDay: number;
+  templateName: string;
+  renderedBody: string;
+  createdAt: string;
+};
 
 export type LeaseResponse = {
   id: string;
@@ -146,6 +173,11 @@ export type LeaseResponse = {
   renterEmail: string;
   renterPhone: string;
   renterAddress: string;
+  renterWard: string | null;
+  renterProvince: string | null;
+  renterIdNumber: string | null;
+  renterGender: Gender;
+  renterDob: string;
   startDate: string;
   endDate: string;
   rent: number;
@@ -161,6 +193,9 @@ export type LeaseResponse = {
   terminatedAt: string | null;
   passwordSetupToken?: string | null;
   terminationReason: string | null;
+  checkInStatus?: string | null;
+  initialInvoiceId?: string | null;
+  initialInvoiceStatus?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -196,6 +231,16 @@ export type AssignOwnerPayload = {
   address: string;
   gender: Gender;
   dob: string;
+  idNumber: string;
+};
+
+export type UpdateUserPayload = {
+  fullName: string;
+  phoneNumber: string;
+  address: string;
+  gender: Gender;
+  dob: string;
+  idNumber: string;
 };
 
 export type CreatePropertyPayload = {
@@ -204,8 +249,6 @@ export type CreatePropertyPayload = {
   province: string;
   ward: string;
   amenities: string[];
-  rules: string | null;
-  notes: string | null;
 };
 
 export type CreateTenantPayload = {
@@ -230,12 +273,26 @@ export type CreateRoomPayload = {
   area: number;
   rent: number;
   deposit: number;
+  electricityReading: number;
+  waterReading: number;
   amenities: RoomAmenity[];
   images?: string[];
 };
 
-export type UpdateRoomPayload = CreateRoomPayload & {
+export type UpdateRoomPayload = Omit<CreateRoomPayload, 'electricityReading' | 'waterReading'> & {
   status: RoomStatus;
+};
+
+export type RoomMeterReadingLog = {
+  id: string;
+  roomId: string;
+  oldElectricityReading: number;
+  newElectricityReading: number;
+  oldWaterReading: number;
+  newWaterReading: number;
+  reason: string;
+  changedByName: string;
+  changedAt: string;
 };
 
 export type CreateLeasePayload = {
@@ -244,6 +301,9 @@ export type CreateLeasePayload = {
   renterEmail: string;
   renterPhone: string;
   renterAddress: string;
+  renterWard: string;
+  renterProvince: string;
+  renterIdNumber: string;
   renterGender: Gender;
   renterDob: string;
   templateId: string;
@@ -251,8 +311,23 @@ export type CreateLeasePayload = {
   endDate: string;
   rent: number;
   deposit: number;
-  billingCycle: string;
-  paymentDueDay: number;
+  billingCycle?: string;
+};
+
+export type UpdateLeaseRenterPayload = {
+  renterFullName: string;
+  renterPhone: string;
+  renterAddress: string;
+  renterWard: string;
+  renterProvince: string;
+  renterGender: Gender;
+  renterDob: string;
+  renterIdNumber: string;
+};
+
+export type InvoiceFeeItem = {
+  name: string;
+  amount: number;
 };
 
 export type RenewLeasePayload = {
@@ -316,6 +391,25 @@ export type InvoiceResponse = {
   createdAt: string;
   updatedAt: string;
   paidAt: string | null;
+  otherFeeItems: InvoiceFeeItem[];
+  isInitialPayment: boolean;
+};
+
+export type UpdateInvoicePayload = {
+  roomRent: number;
+  electricity: number;
+  water: number;
+  serviceFee: number;
+  otherFee: number;
+  otherFees: InvoiceFeeItem[];
+  dueDate: string;
+  note: string | null;
+  electricityPreviousReading: number;
+  electricityCurrentReading: number;
+  waterPreviousReading: number;
+  waterCurrentReading: number;
+  electricityUnitPrice: number;
+  waterUnitPrice: number;
 };
 
 export type CreateInvoicePayload = {
@@ -324,6 +418,7 @@ export type CreateInvoicePayload = {
   roomRent: number;
   serviceFee: number;
   otherFee: number;
+  otherFees?: InvoiceFeeItem[];
   dueDate: string;
   note: string | null;
 };
@@ -472,6 +567,11 @@ export type PlatformTenantDetail = {
   createdAt: string;
   ownerName: string | null;
   ownerEmail: string | null;
+  ownerUserId: string | null;
+  ownerPhone: string | null;
+  ownerAddress: string | null;
+  ownerIdNumber: string | null;
+  ownerIsActive: boolean | null;
   autoApprove: boolean;
   properties: PlatformTenantProperty[];
 };
@@ -567,6 +667,7 @@ export type MarketplaceListingSummary = {
   coverPhotoUrl: string | null;
   amenities: string[];
   publishedAt: string;
+  matchesFilter?: boolean;
 };
 
 export type MarketplaceListingDetail = MarketplaceListingSummary & {
@@ -692,6 +793,8 @@ export type ConditionReportResponse = {
   lockedAt: string | null;
   renterDisputeReason: string | null;
   unconfirmedCheckout: boolean;
+  electricityReading: number | null;
+  waterReading: number | null;
   addendumNote: string | null;
   addendumPhotoUrls: string[];
   addendumAt: string | null;
@@ -729,6 +832,11 @@ export type OccupantResponse = {
   dob: string;
   idNumber: string | null;
   phone: string | null;
+  email: string | null;
+  address: string | null;
+  ward: string | null;
+  province: string | null;
+  gender: Gender;
   role: OccupantRole;
   guardianNote: string | null;
   hasCccdFront: boolean;
@@ -744,6 +852,11 @@ export type CreateOccupantPayload = {
   dob: string;
   idNumber?: string | null;
   phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  ward?: string | null;
+  province?: string | null;
+  gender: Gender;
   role: OccupantRole;
   guardianNote?: string | null;
 };
@@ -784,6 +897,7 @@ export type AcceptStaffInvitationPayload = {
   address: string;
   gender: Gender;
   dob: string;
+  idNumber: string;
 };
 
 export type LeasePdfVerification = {

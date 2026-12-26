@@ -21,7 +21,7 @@ import { meetsPasswordPolicy, PASSWORD_HINT } from '@/lib/password';
 
 export function SetPasswordView() {
   const params = useSearchParams();
-  const token = params.get('token') ?? '';
+  const token = (params.get('token') ?? '').trim();
   const [info, setInfo] = useState<PasswordSetupInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -98,8 +98,9 @@ export function SetPasswordView() {
   return (
     <div className="bg-bg min-h-dvh">
       <div className="mx-auto w-full max-w-2xl px-4 py-8 sm:px-6 lg:py-12">
-        <Link href="/" className="mb-8 inline-block text-2xl font-semibold tracking-[-0.02em] no-underline">
-          Kasio<span className="text-brand">.</span>
+        <Link href="/" aria-label="Kasio" className="mb-8 inline-flex items-center no-underline">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/kasio-logo-ngang.svg" alt="Kasio" className="h-10 w-auto" />
         </Link>
 
         <PageHeader
@@ -136,6 +137,7 @@ export function SetPasswordView() {
             description={`Tài khoản: ${info.email} · Liên kết hết hạn ${formatDateTime(info.expiresAt)}`}
           >
             <form className="flex flex-col gap-1" onSubmit={submit} noValidate>
+              <fieldset disabled={busy} className="contents">
               <Field
                 id="setup-password"
                 label="Mật khẩu"
@@ -185,6 +187,7 @@ export function SetPasswordView() {
                   {busy ? 'Đang lưu mật khẩu…' : 'Tạo mật khẩu'}
                 </Button>
               </div>
+              </fieldset>
             </form>
           </Section>
         ) : null}

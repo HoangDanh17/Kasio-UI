@@ -51,7 +51,7 @@ export function Button({
       className={cn(
         'h-9 gap-2 px-3.5 text-[13px] font-semibold',
         variant === 'primary' &&
-          'shadow-sm disabled:bg-[#6f9b8b] disabled:text-white disabled:opacity-100',
+          'shadow-sm disabled:bg-[#7ea7ae] disabled:text-white disabled:opacity-100',
         variant === 'create' && 'bg-info text-white hover:bg-[#1d4a8c]',
         variant === 'ghost' && 'border-line-strong bg-surface-alt text-ink hover:bg-muted',
         variant === 'edit' &&
@@ -564,7 +564,7 @@ export function PageHeader({
   return (
     <header className="mb-7 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-6">
       <div>
-        <h1 className="text-[clamp(23px,2vw,28px)] leading-tight font-bold tracking-[-0.03em]">{title}</h1>
+        <h1 className="text-[clamp(27px,2.5vw,35px)] leading-[1.12] font-extrabold tracking-[-0.035em]">{title}</h1>
         {description ? <p className="text-ink-muted mt-1.5 max-w-[68ch]">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap gap-2.5">{actions}</div> : null}
@@ -587,7 +587,7 @@ export function Section({
     <section className="border-line bg-surface mb-4 rounded-2xl border p-4 shadow-[0_1px_2px_rgba(19,25,22,0.04)] lg:p-5">
       <header className="mb-4 flex flex-col gap-2.5 lg:flex-row lg:items-start lg:justify-between lg:gap-6">
         <div>
-          <h2 className="text-[18px] font-semibold tracking-[-0.01em]">{title}</h2>
+          <h2 className="text-[20px] font-bold tracking-[-0.02em]">{title}</h2>
           {description ? <p className="text-ink-muted mt-1 text-[13px]">{description}</p> : null}
         </div>
         {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
@@ -612,7 +612,7 @@ export function Badge({
       className={cn(
         'inline-flex h-5 shrink-0 gap-1.5 border px-2 py-0.5 text-[11.5px] font-semibold shadow-[0_1px_1px_rgba(19,25,22,0.04)]',
         tone === 'neutral' && 'border-line-strong bg-surface-alt text-ink-soft',
-        tone === 'ok' && 'border-[#8fc7a9] bg-success-soft text-success',
+        tone === 'ok' && 'border-success/35 bg-success-soft text-success',
         tone === 'warn' && 'border-[#d9b871] bg-warn-soft text-warn',
         tone === 'off' && 'border-line-strong bg-muted text-ink-muted',
         tone === 'info' && 'border-[#9dbde8] bg-info-soft text-info',

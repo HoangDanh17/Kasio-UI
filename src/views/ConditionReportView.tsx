@@ -17,6 +17,7 @@ import {
   Button,
   ErrorNote,
   Field,
+  Input,
   Loading,
   PageHeader,
   Section,
@@ -54,6 +55,8 @@ export function ConditionReportView({
   const [busy, setBusy] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  const [electricityReading, setElectricityReading] = useState('');
+  const [waterReading, setWaterReading] = useState('');
   const [items, setItems] = useState<DraftItem[]>([]);
 
   const load = useCallback(async () => {
@@ -79,6 +82,10 @@ export function ConditionReportView({
   function startEditing(report: ConditionReportResponse) {
     setEditingId(report.id);
     setNote(report.note ?? '');
+    setElectricityReading(
+      report.electricityReading != null ? String(report.electricityReading) : '',
+    );
+    setWaterReading(report.waterReading != null ? String(report.waterReading) : '');
     setItems(
       report.items.map((item) => ({
         area: item.area,
@@ -116,14 +123,19 @@ export function ConditionReportView({
     }
   }
 
-  async function saveReport(submit: boolean) {
+  async function saveReport() {
     if (!editingId) return;
 
     setBusy(true);
     setActionError(null);
 
     try {
-      const payload: { note: string | null; items: ConditionItemPayload[] } = {
+      const payload: {
+        note: string | null;
+        items: ConditionItemPayload[];
+        electricityReading: number | null;
+        waterReading: number | null;
+      } = {
         note: note.trim() ? note.trim() : null,
         items: items.map((item) => ({
           area: item.area,
@@ -131,6 +143,9 @@ export function ConditionReportView({
           note: item.note.trim() ? item.note.trim() : null,
           photoUrls: item.photos,
         })),
+        electricityReading:
+          electricityReading.trim() === '' ? null : Number(electricityReading),
+        waterReading: waterReading.trim() === '' ? null : Number(waterReading),
       };
 
       await api<ConditionReportResponse>(`/api/condition-reports/${editingId}`, {
@@ -138,15 +153,13 @@ export function ConditionReportView({
         body: JSON.stringify(payload),
       });
 
-      if (submit) {
-        await api<ConditionReportResponse>(`/api/condition-reports/${editingId}/submit`, {
-          method: 'POST',
-        });
-      }
+      await api<ConditionReportResponse>(`/api/condition-reports/${editingId}/submit`, {
+        method: 'POST',
+      });
 
       await load();
       stopEditing();
-      notify.created(submit ? 'Đã gửi biên bản cho người thuê' : 'Đã lưu biên bản');
+      notify.created('Đã gửi biên bản cho người thuê');
     } catch (saveError) {
       setActionError(saveError);
       notify.error(messageOf(saveError));
@@ -214,9 +227,16 @@ export function ConditionReportView({
   const backHref = viewer === 'owner' ? `/owner/leases/${leaseId}` : `/renter/leases/${leaseId}`;
   const checkIn = reports.find((report) => report.type === 'CheckIn');
   const checkOut = reports.find((report) => report.type === 'CheckOut');
+  const leaseReady = lease.status === 'Active' || lease.status === 'EndingSoon';
+  const canCreateCheckIn =
+    lease.status === 'PendingActivation' || lease.status === 'Active' || lease.status === 'EndingSoon';
+  const leaseClosed = lease.status === 'Terminated' || lease.status === 'Cancelled';
+  const checkInConfirmed = checkIn?.status === 'Locked';
   const canEdit = viewer === 'owner';
   const canHandover =
     viewer === 'owner'
+    && leaseReady
+    && !leaseClosed
     && !lease.handoverAt
     && checkIn !== undefined
     && checkIn.status !== 'Draft';
@@ -245,17 +265,39 @@ export function ConditionReportView({
           title="Tạo biên bản"
           description="Check-in trước khi bàn giao; check-out khi kết thúc thuê. Ảnh được ghi thời gian bởi server."
         >
+          {lease.status === 'PendingRenterSignature' ? (
+            <p className="border-warn/30 bg-warn-soft/40 text-ink-soft mb-3 rounded-xl border px-3.5 py-2.5 text-[13px]">
+              Hợp đồng đang chờ người thuê xác nhận nên chưa thể lập biên bản hiện trạng.
+            </p>
+          ) : null}
+          {lease.status === 'PendingActivation' ? (
+            <p className="border-warn/30 bg-warn-soft/40 text-ink-soft mb-3 rounded-xl border px-3.5 py-2.5 text-[13px]">
+              Hợp đồng chờ người thuê xác nhận check-in và thanh toán kỳ đầu. Hãy lập và gửi biên
+              bản check-in; sau khi người thuê xác nhận và thanh toán đủ, hợp đồng sẽ tự động có
+              hiệu lực.
+            </p>
+          ) : null}
+          {leaseClosed ? (
+            <p className="border-line bg-surface-alt/60 text-ink-soft mb-3 rounded-xl border px-3.5 py-2.5 text-[13px]">
+              Hợp đồng đã kết thúc nên biên bản chỉ ở chế độ xem.
+            </p>
+          ) : null}
+          {leaseReady && checkIn && !checkInConfirmed ? (
+            <p className="border-warn/30 bg-warn-soft/40 text-ink-soft mb-3 rounded-xl border px-3.5 py-2.5 text-[13px]">
+              Biên bản check-in cần được người thuê xác nhận trước khi tạo biên bản check-out.
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             <Button
               variant="ghost"
-              disabled={busy || checkIn !== undefined}
+              disabled={busy || !canCreateCheckIn || checkIn !== undefined}
               onClick={() => void createReport('CheckIn')}
             >
               {checkIn ? 'Đã có biên bản check-in' : 'Tạo biên bản check-in'}
             </Button>
             <Button
               variant="ghost"
-              disabled={busy || checkOut !== undefined}
+              disabled={busy || !leaseReady || checkOut !== undefined || !checkInConfirmed}
               onClick={() => void createReport('CheckOut')}
             >
               {checkOut ? 'Đã có biên bản check-out' : 'Tạo biên bản check-out'}
@@ -288,15 +330,20 @@ export function ConditionReportView({
             key={report.id}
             report={report}
             viewer={viewer}
+            leaseClosed={leaseClosed}
             busy={busy}
             editing={editingId === report.id}
             note={note}
+            electricityReading={electricityReading}
+            waterReading={waterReading}
             items={items}
             onNote={setNote}
+            onElectricityReading={setElectricityReading}
+            onWaterReading={setWaterReading}
             onItems={setItems}
             onEdit={() => startEditing(report)}
             onCancel={stopEditing}
-            onSave={(submit) => void saveReport(submit)}
+            onSave={() => void saveReport()}
             onConfirm={() => void act(`/api/condition-reports/${report.id}/confirm`)}
             onDispute={(reason) =>
               void act(`/api/condition-reports/${report.id}/dispute`, { reason })
@@ -319,11 +366,16 @@ export function ConditionReportView({
 function ConditionReportCard({
   report,
   viewer,
+  leaseClosed,
   busy,
   editing,
   note,
+  electricityReading,
+  waterReading,
   items,
   onNote,
+  onElectricityReading,
+  onWaterReading,
   onItems,
   onEdit,
   onCancel,
@@ -336,15 +388,20 @@ function ConditionReportCard({
 }: {
   report: ConditionReportResponse;
   viewer: 'owner' | 'renter';
+  leaseClosed: boolean;
   busy: boolean;
   editing: boolean;
   note: string;
+  electricityReading: string;
+  waterReading: string;
   items: DraftItem[];
   onNote: (value: string) => void;
+  onElectricityReading: (value: string) => void;
+  onWaterReading: (value: string) => void;
   onItems: (value: DraftItem[]) => void;
   onEdit: () => void;
   onCancel: () => void;
-  onSave: (submit: boolean) => void;
+  onSave: () => void;
   onConfirm: () => void;
   onDispute: (reason: string) => void;
   onForceLock: () => void;
@@ -361,7 +418,11 @@ function ConditionReportCard({
     title: string;
   } | null>(null);
   const status = CONDITION_REPORT_STATUS[report.status];
-  const editable = viewer === 'owner' && (report.status === 'Draft' || report.status === 'Disputed');
+  const editable =
+    viewer === 'owner' &&
+    !leaseClosed &&
+    (report.status === 'Draft' || report.status === 'Disputed');
+  const canRenterAct = viewer === 'renter' && !leaseClosed && report.status === 'PendingRenter';
 
   return (
     <>
@@ -378,7 +439,7 @@ function ConditionReportCard({
           <DownloadIcon className="size-4" />
           PDF
         </Button>
-        {viewer === 'owner' && report.status === 'Locked' ? (
+        {viewer === 'owner' && !leaseClosed && report.status === 'Locked' ? (
           <Button variant="ghost" className="h-8 px-2.5 text-[12.5px]" onClick={() => setAddendumOpen((open) => !open)} disabled={busy}>
             {addendumOpen ? 'Đóng phụ lục' : 'Bổ sung phụ lục'}
           </Button>
@@ -388,7 +449,7 @@ function ConditionReportCard({
             Sửa biên bản
           </Button>
         ) : null}
-        {viewer === 'renter' && report.status === 'PendingRenter' ? (
+        {canRenterAct ? (
           <>
             <Button className="h-8 px-2.5 text-[12.5px]" onClick={onConfirm} disabled={busy}>
               Xác nhận
@@ -403,14 +464,20 @@ function ConditionReportCard({
             </Button>
           </>
         ) : null}
-        {viewer === 'owner' && report.type === 'CheckOut' && report.status === 'PendingRenter' ? (
+        {viewer === 'owner' && !leaseClosed && report.type === 'CheckOut' && report.status === 'PendingRenter' ? (
           <Button variant="ghost" className="h-8 px-2.5 text-[12.5px]" onClick={onForceLock} disabled={busy}>
             Chốt sau 72 giờ
           </Button>
         ) : null}
       </div>
 
-      {viewer === 'renter' && report.status === 'PendingRenter' ? (
+      {viewer === 'renter' && leaseClosed ? (
+        <p className="border-line bg-surface-alt/60 text-ink-muted mb-3 rounded-xl border px-3.5 py-2.5 text-[13px]">
+          Hợp đồng đã kết thúc — bạn chỉ có thể xem biên bản hiện trạng.
+        </p>
+      ) : null}
+
+      {canRenterAct ? (
         <Field id="condition-dispute" label="Nội dung phản hồi (nếu có)">
           <Textarea
             id="condition-dispute"
@@ -430,11 +497,54 @@ function ConditionReportCard({
 
       {editing ? (
         <div className="flex flex-col gap-4">
+          <fieldset disabled={busy} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
+          {report.type === 'CheckIn' ? (
+            <div className="border-line bg-surface-alt/50 rounded-xl border p-3.5">
+              <p className="text-ink-soft text-[13px] font-semibold">
+                Chỉ số điện nước ban đầu khi nhận phòng
+              </p>
+              <p className="text-ink-muted mt-0.5 text-xs">
+                Hệ thống lấy sẵn theo chỉ số hiện tại của phòng khi tạo biên bản; có thể chỉnh lại
+                trước khi gửi. Khi Renter xác nhận, chỉ số này được chốt làm mốc cho hóa đơn kỳ đầu
+                và ghi vào lịch sử chỉ số của phòng.
+              </p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <Field id="condition-electricity" label="Điện ban đầu (kWh)">
+                  <Input
+                    id="condition-electricity"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={electricityReading}
+                    disabled={busy}
+                    onChange={(event) => onElectricityReading(event.target.value)}
+                    placeholder="VD: 1000"
+                  />
+                </Field>
+                <Field id="condition-water" label="Nước ban đầu (m³)">
+                  <Input
+                    id="condition-water"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={waterReading}
+                    disabled={busy}
+                    onChange={(event) => onWaterReading(event.target.value)}
+                    placeholder="VD: 10"
+                  />
+                </Field>
+              </div>
+            </div>
+          ) : null}
+
           <Field id="condition-note" label="Ghi chú chung">
             <Textarea
               id="condition-note"
               rows={3}
               value={note}
+              disabled={busy}
               onChange={(event) => onNote(event.target.value)}
               placeholder="Ghi chú về hiện trạng chung…"
             />
@@ -447,7 +557,8 @@ function ConditionReportCard({
                 <button
                   type="button"
                   aria-label="Xóa khu vực"
-                  className="text-danger cursor-pointer border-0 bg-transparent p-1"
+                  disabled={busy}
+                  className="text-danger cursor-pointer border-0 bg-transparent p-1 disabled:opacity-40"
                   onClick={() => onItems(items.filter((_, itemIndex) => itemIndex !== index))}
                 >
                   <Trash2Icon className="size-4" />
@@ -459,6 +570,7 @@ function ConditionReportCard({
                   <input
                     id={`condition-area-${index}`}
                     value={item.area}
+                    disabled={busy}
                     onChange={(event) => {
                       const next = [...items];
                       next[index] = { ...item, area: event.target.value };
@@ -471,6 +583,7 @@ function ConditionReportCard({
                 <Field id={`condition-level-${index}`} label="Tình trạng">
                   <SimpleSelect
                     value={item.condition}
+                    disabled={busy}
                     onValueChange={(value) => {
                       const next = [...items];
                       next[index] = { ...item, condition: value as ConditionLevel };
@@ -487,6 +600,7 @@ function ConditionReportCard({
                   id={`condition-item-note-${index}`}
                   rows={2}
                   value={item.note}
+                  disabled={busy}
                   onChange={(event) => {
                     const next = [...items];
                     next[index] = { ...item, note: event.target.value };
@@ -524,19 +638,33 @@ function ConditionReportCard({
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <Button type="button" onClick={() => onSave(false)} disabled={busy}>
-              Lưu nháp
-            </Button>
-            <Button type="button" onClick={() => onSave(true)} disabled={busy}>
-              Lưu và gửi Renter
+            <Button type="button" loading={busy} onClick={() => onSave()}>
+              {busy ? 'Đang gửi…' : 'Lưu và gửi Renter'}
             </Button>
             <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>
               Hủy sửa
             </Button>
           </div>
+          </fieldset>
         </div>
       ) : (
         <div className="flex flex-col gap-3">
+          {report.type === 'CheckIn' && (report.electricityReading != null || report.waterReading != null) ? (
+            <div className="border-line bg-surface-alt/50 flex flex-wrap gap-x-6 gap-y-1 rounded-xl border px-3.5 py-2.5 text-[13px]">
+              <span>
+                Điện ban đầu:{' '}
+                <strong className="tabular-nums">
+                  {report.electricityReading != null ? `${report.electricityReading} kWh` : '—'}
+                </strong>
+              </span>
+              <span>
+                Nước ban đầu:{' '}
+                <strong className="tabular-nums">
+                  {report.waterReading != null ? `${report.waterReading} m³` : '—'}
+                </strong>
+              </span>
+            </div>
+          ) : null}
           {report.note ? (
             <p className="text-ink-muted text-[13px] whitespace-pre-line">{report.note}</p>
           ) : null}

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { EyeIcon } from 'lucide-react';
+import { EyeIcon, UserPlusIcon } from 'lucide-react';
 import { api, messageOf } from '@/api/client';
 import { buttonVariants } from '@/components/ui/button';
 import type { LeaseResponse, PagedResponse } from '@/api/types';
@@ -111,13 +111,24 @@ export function RenterLeasesView() {
                         {formatDate(lease.updatedAt)}
                       </TableCell>
                       <TableCell className="w-px text-right whitespace-nowrap">
-                        <Link
-                          className={buttonVariants({ variant: 'secondary', size: 'sm' })}
-                          href={`/renter/leases/${lease.id}`}
-                        >
-                          <EyeIcon className="size-3.5" />
-                          Xem
-                        </Link>
+                        <div className="flex items-center justify-end gap-1.5">
+                          {lease.status !== 'Terminated' && lease.status !== 'Cancelled' ? (
+                            <Link
+                              className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                              href={`/renter/leases/${lease.id}?occupant=new`}
+                            >
+                              <UserPlusIcon className="size-3.5" />
+                              Thêm người ở cùng
+                            </Link>
+                          ) : null}
+                          <Link
+                            className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                            href={`/renter/leases/${lease.id}`}
+                          >
+                            <EyeIcon className="size-3.5" />
+                            Xem
+                          </Link>
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -142,17 +153,28 @@ export function RenterLeasesView() {
                       {LEASE_STATUS[lease.status].label}
                     </Badge>
                   </div>
-                  <div className="mt-2 flex items-center justify-between gap-3">
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-ink-muted text-xs tabular-nums">
                       {formatMoney(lease.rent)}
                     </span>
-                    <Link
-                      className={buttonVariants({ variant: 'secondary', size: 'sm' })}
-                      href={`/renter/leases/${lease.id}`}
-                    >
-                      <EyeIcon className="size-3.5" />
-                      Xem
-                    </Link>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {lease.status !== 'Terminated' && lease.status !== 'Cancelled' ? (
+                        <Link
+                          className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                          href={`/renter/leases/${lease.id}?occupant=new`}
+                        >
+                          <UserPlusIcon className="size-3.5" />
+                          Thêm người ở cùng
+                        </Link>
+                      ) : null}
+                      <Link
+                        className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                        href={`/renter/leases/${lease.id}`}
+                      >
+                        <EyeIcon className="size-3.5" />
+                        Xem
+                      </Link>
+                    </div>
                   </div>
                 </li>
               ))}

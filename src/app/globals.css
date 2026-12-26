@@ -14,20 +14,20 @@
   --color-faint: #87938c;
   --color-line: #d7ddd6;
   --color-line-strong: #b6bfb7;
-  --color-brand: #1d5c49;
-  --color-brand-hover: #174a3b;
-  --color-brand-soft: #e3efe8;
+  --color-brand: #0f4c5c;
+  --color-brand-hover: #0b3945;
+  --color-brand-soft: #e3eef1;
   --color-danger: #a3362f;
   --color-danger-soft: #f8eae8;
   --color-warn: #7a5310;
   --color-warn-soft: #f6eedd;
   --color-info: #2458a6;
   --color-info-soft: #e8f0fb;
-  --color-success: #176b4d;
-  --color-success-soft: #e3f2ea;
-  --color-rail: #0f1713;
-  --color-rail-ink: #e9efea;
-  --color-rail-muted: #96a49c;
+  --color-success: #0f6b62;
+  --color-success-soft: #e1f1ef;
+  --color-rail: #0a2f39;
+  --color-rail-ink: #e9f1f3;
+  --color-rail-muted: #9db4ba;
 
   --font-sans: var(--font-app), 'Be Vietnam Pro', 'Segoe UI Variable Text', 'Segoe UI', system-ui,
     -apple-system, 'Helvetica Neue', Arial, sans-serif;
@@ -62,7 +62,7 @@
   }
 
   ::selection {
-    background: rgb(29 92 73 / 0.18);
+    background: rgb(15 76 92 / 0.18);
   }
 
   :focus-visible {
@@ -231,35 +231,35 @@
   --card-foreground: #131916;
   --popover: #ffffff;
   --popover-foreground: #131916;
-  --primary: #1d5c49;
+  --primary: #0f4c5c;
   --primary-foreground: #ffffff;
-  --secondary: #e3efe8;
-  --secondary-foreground: #17513f;
-  --muted: #eef1ec;
-  --muted-foreground: #596660;
-  --accent: #e6efe9;
-  --accent-foreground: #17513f;
+  --secondary: #e3eef1;
+  --secondary-foreground: #0b3945;
+  --muted: #eef3f4;
+  --muted-foreground: #55676d;
+  --accent: #e6f0f2;
+  --accent-foreground: #0b3945;
   --destructive: #a3362f;
-  --success: #176b4d;
+  --success: #0f6b62;
   --info: #2458a6;
   --warning: #a15c0a;
-  --border: #d7ddd6;
-  --input: #b6bfb7;
-  --ring: #1d5c49;
-  --chart-1: #1d5c49;
-  --chart-2: #4b9678;
-  --chart-3: #7cb79d;
-  --chart-4: #b7d6c6;
-  --chart-5: #dcebe4;
+  --border: #d6dfe1;
+  --input: #b5c3c6;
+  --ring: #0f4c5c;
+  --chart-1: #0f4c5c;
+  --chart-2: #3f8394;
+  --chart-3: #72aab8;
+  --chart-4: #b3d1d8;
+  --chart-5: #dcebef;
   --radius: 0.75rem;
-  --sidebar: #0f1713;
-  --sidebar-foreground: #e9efea;
-  --sidebar-primary: #1d5c49;
+  --sidebar: #0a2f39;
+  --sidebar-foreground: #e9f1f3;
+  --sidebar-primary: #0f4c5c;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: rgba(255, 255, 255, 0.1);
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: rgba(255, 255, 255, 0.1);
-  --sidebar-ring: #6fbf9a;
+  --sidebar-ring: #7fc1cf;
 }
 
 .dark {
@@ -281,11 +281,11 @@
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
-  --chart-1: #8fd6b4;
-  --chart-2: #62b590;
-  --chart-3: #3f8f6f;
-  --chart-4: #2a6a51;
-  --chart-5: #174a3b;
+  --chart-1: #9fd3dd;
+  --chart-2: #6fb5c3;
+  --chart-3: #4a92a2;
+  --chart-4: #2f6f7d;
+  --chart-5: #1c4e5a;
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.488 0.243 264.376);

@@ -17,9 +17,14 @@ import {
   PageHeader,
   PlusIcon,
   Section,
-  Textarea,
 } from '@/components/ui';
-import { formatDateOnly, formatDateTime, isAtLeastAge, splitList } from '@/lib/format';
+import {
+  formatDateOnly,
+  formatDateTime,
+  isAtLeastAge,
+  isValidCitizenId,
+  splitList,
+} from '@/lib/format';
 import { notify } from '@/lib/toast';
 
 export function AdminOnboardingView() {
@@ -29,8 +34,6 @@ export function AdminOnboardingView() {
     province: '',
     ward: '',
     amenities: '',
-    rules: '',
-    notes: '',
   });
   const [owner, setOwner] = useState<PersonDraft>(emptyPerson);
   const [busy, setBusy] = useState(false);
@@ -48,6 +51,21 @@ export function AdminOnboardingView() {
       return;
     }
 
+    if (!isValidCitizenId(owner.idNumber)) {
+      setError(new ApiError(400, 'Số CCCD chủ trọ gồm 9 đến 12 chữ số.'));
+      return;
+    }
+
+    if (!owner.address.trim() || !owner.ward.trim() || !owner.province.trim()) {
+      setError(
+        new ApiError(
+          400,
+          'Vui lòng nhập đầy đủ địa chỉ liên hệ của chủ trọ (số nhà, phường/xã, tỉnh/thành phố).',
+        ),
+      );
+      return;
+    }
+
     setBusy(true);
     setError(null);
 
@@ -59,8 +77,6 @@ export function AdminOnboardingView() {
         province: property.province.trim(),
         ward: property.ward.trim(),
         amenities: splitList(property.amenities),
-        rules: property.rules.trim() || null,
-        notes: property.notes.trim() || null,
       },
       owner: personToPayload(owner),
     };
@@ -90,8 +106,6 @@ export function AdminOnboardingView() {
       province: '',
       ward: '',
       amenities: '',
-      rules: '',
-      notes: '',
     });
     setOwner(emptyPerson());
   }
@@ -102,12 +116,14 @@ export function AdminOnboardingView() {
       .filter(Boolean)
       .join(', ');
     const amenities = splitList(property.amenities);
-    const rules = property.rules.trim();
-    const notes = property.notes.trim();
     const ownerName = owner.fullName.trim();
     const ownerEmail = owner.email.trim();
     const ownerPhone = owner.phoneNumber.trim();
-    const ownerAddress = owner.address.trim();
+    const ownerAddress = [owner.address, owner.ward, owner.province]
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .join(', ');
+    const ownerIdNumber = owner.idNumber.trim();
     const ownerGender = Number(owner.gender) === 1 ? 'Nữ' : 'Nam';
     const ownerDob = owner.dob ? formatDateOnly(owner.dob) : '—';
 
@@ -142,16 +158,6 @@ export function AdminOnboardingView() {
                 value: amenities.length > 0 ? amenities.join(', ') : 'Chưa khai báo',
                 className: 'sm:col-span-2',
               },
-              {
-                label: 'Nội quy',
-                value: rules || 'Chưa khai báo',
-                className: 'sm:col-span-2',
-              },
-              {
-                label: 'Ghi chú',
-                value: notes || 'Chưa khai báo',
-                className: 'sm:col-span-2',
-              },
             ].map((row) => (
               <div
                 key={row.label}
@@ -175,6 +181,7 @@ export function AdminOnboardingView() {
               { label: 'Chủ nhà trọ', value: ownerName },
               { label: 'Email đăng nhập', value: ownerEmail },
               { label: 'Số điện thoại', value: ownerPhone },
+              { label: 'Số CCCD', value: ownerIdNumber || '—' },
               { label: 'Giới tính', value: ownerGender },
               { label: 'Ngày sinh', value: ownerDob },
               { label: 'Địa chỉ liên hệ', value: ownerAddress, className: 'sm:col-span-2' },
@@ -203,6 +210,7 @@ export function AdminOnboardingView() {
       />
 
       <form className="flex flex-col gap-1" onSubmit={submit} noValidate>
+        <fieldset disabled={busy} className="contents">
         <Section
           title="Nhà trọ & vị trí"
           description="Chỉ cần tên nhà trọ và địa chỉ. Tỉnh/phường được chọn từ danh mục hành chính Việt Nam."
@@ -256,33 +264,6 @@ export function AdminOnboardingView() {
               />
             </Field>
 
-            <Field
-              id="property-rules"
-              label="Nội quy"
-              error={fieldError(fields, 'Property.Rules')}
-            >
-              <Textarea
-                id="property-rules"
-                rows={3}
-                value={property.rules}
-                onChange={(event) => setProperty({ ...property, rules: event.target.value })}
-                placeholder="Giờ giấc, khách ở lại, thú nuôi…"
-              />
-            </Field>
-
-            <Field
-              id="property-notes"
-              label="Ghi chú"
-              error={fieldError(fields, 'Property.Notes')}
-            >
-              <Textarea
-                id="property-notes"
-                rows={3}
-                value={property.notes}
-                onChange={(event) => setProperty({ ...property, notes: event.target.value })}
-                placeholder="Ghi chú nội bộ về nhà trọ: giờ mở cổng, liên hệ bảo vệ, lưu ý bàn giao…"
-              />
-            </Field>
           </div>
         </Section>
 
@@ -308,13 +289,14 @@ export function AdminOnboardingView() {
             'Property.Province': 'Tỉnh/Thành phố',
             'Property.Ward': 'Phường/Xã',
             'Property.Amenities': 'Tiện ích',
-            'Property.Rules': 'Nội quy',
-            'Property.Notes': 'Ghi chú',
             'Owner.FullName': 'Họ tên chủ trọ',
             'Owner.Email': 'Email chủ trọ',
             'Owner.Password': 'Mật khẩu',
             'Owner.PhoneNumber': 'Số điện thoại',
+            'Owner.IdNumber': 'Số CCCD',
             'Owner.Address': 'Địa chỉ liên hệ',
+            'Owner.Ward': 'Phường/Xã',
+            'Owner.Province': 'Tỉnh/Thành phố',
             'Owner.Dob': 'Ngày sinh',
             'Owner.Gender': 'Giới tính',
           }}
@@ -329,10 +311,8 @@ export function AdminOnboardingView() {
           >
             {busy ? 'Đang tạo…' : 'Tạo nhà trọ'}
           </Button>
-          <p className="text-ink-muted text-xs">
-            Một transaction: lỗi ở bất kỳ bước nào sẽ không để lại dữ liệu.
-          </p>
         </div>
+        </fieldset>
       </form>
     </>
   );

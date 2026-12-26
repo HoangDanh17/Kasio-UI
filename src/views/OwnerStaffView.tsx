@@ -1,16 +1,31 @@
 'use client';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { LockKeyholeIcon, LockOpenIcon, SearchIcon, ShieldCheckIcon, XIcon } from 'lucide-react';
+import {
+  LockKeyholeIcon,
+  LockOpenIcon,
+  PencilIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  ShieldCheckIcon,
+  XIcon,
+} from 'lucide-react';
 import Link from 'next/link';
 import { ApiError, api, messageOf } from '@/api/client';
 import { buttonVariants } from '@/components/ui/button';
-import type { PagedResponse, PropertyResponse, RoleResponse, UserResponse } from '@/api/types';
+import type {
+  PagedResponse,
+  PropertyResponse,
+  RoleResponse,
+  UpdateUserPayload,
+  UserResponse,
+} from '@/api/types';
 import { useAuth } from '@/auth/AuthProvider';
 import {
   Badge,
   Button,
   CloseIcon,
+  DateInput,
   EmptyState,
   ErrorNote,
   Field,
@@ -28,8 +43,20 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { FormError } from '@/components/FormError';
-import { formatDate } from '@/lib/format';
+import {
+  formatDate,
+  isAtLeastAge,
+  isValidCitizenId,
+  latestBirthDate,
+} from '@/lib/format';
 import { roleLabel } from '@/lib/roles';
 import { notify } from '@/lib/toast';
 
@@ -59,6 +86,16 @@ export function OwnerStaffView() {
   const canCreate = has('user.create');
   const canDelete = has('user.delete');
   const canManageRole = has('staff.manage');
+  const canEdit = has('user.update');
+  const [editing, setEditing] = useState<UserResponse | null>(null);
+  const [editFullName, setEditFullName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editAddress, setEditAddress] = useState('');
+  const [editIdNumber, setEditIdNumber] = useState('');
+  const [editGender, setEditGender] = useState('0');
+  const [editDob, setEditDob] = useState('');
+  const [editError, setEditError] = useState<unknown>(null);
+  const [editBusy, setEditBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -193,6 +230,92 @@ export function OwnerStaffView() {
     }
   }
 
+  function openEdit(user: UserResponse) {
+    setEditing(user);
+    setEditFullName(user.fullName);
+    setEditPhone(user.phoneNumber);
+    setEditAddress(user.address);
+    setEditIdNumber(user.idNumber ?? '');
+    setEditGender(String(user.gender));
+    setEditDob(user.dob ? user.dob.slice(0, 10) : '');
+    setEditError(null);
+  }
+
+  async function saveEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editing) return;
+
+    if (!isAtLeastAge(editDob)) {
+      setEditError(new ApiError(400, 'Nhân sự phải đủ 18 tuổi trở lên.'));
+      return;
+    }
+
+    if (!isValidCitizenId(editIdNumber)) {
+      setEditError(new ApiError(400, 'Số CCCD gồm 9 đến 12 chữ số.'));
+      return;
+    }
+
+    setEditBusy(true);
+    setEditError(null);
+
+    try {
+      await api<UserResponse>(`/api/users/${editing.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          fullName: editFullName.trim(),
+          phoneNumber: editPhone.trim(),
+          address: editAddress.trim(),
+          gender: Number(editGender) === 1 ? 1 : 0,
+          dob: `${editDob}T00:00:00Z`,
+          idNumber: editIdNumber.trim(),
+        } satisfies UpdateUserPayload),
+      });
+      notify.updated('Đã cập nhật thông tin nhân sự', { description: editFullName.trim() });
+      setEditing(null);
+      await load();
+    } catch (saveError) {
+      setEditError(saveError);
+      notify.error(messageOf(saveError));
+    } finally {
+      setEditBusy(false);
+    }
+  }
+
+  function renderEditButton(user: UserResponse) {
+    if (!canEdit || user.roleName === 'owner' || user.id === me?.id) {
+      return null;
+    }
+
+    return (
+      <button
+        type="button"
+        title="Sửa thông tin nhân sự"
+        aria-label={`Sửa thông tin ${user.fullName}`}
+        onClick={() => openEdit(user)}
+        className="border-line-strong bg-surface text-ink-soft hover:bg-surface-alt inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors"
+      >
+        <PencilIcon className="size-3.5" />
+        Sửa
+      </button>
+    );
+  }
+
+  function renderRowActions(user: UserResponse) {
+    const editButton = renderEditButton(user);
+    const lockAction = renderAction(user);
+
+    if (!editButton) {
+      return lockAction;
+    }
+
+    return (
+      <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+        {editButton}
+        {lockAction}
+      </span>
+    );
+  }
+
   function renderRole(user: UserResponse) {
     const editable =
       canManageRole &&
@@ -312,6 +435,7 @@ export function OwnerStaffView() {
           description="Nhập thông tin và chọn cơ sở phụ trách. Hệ thống gửi email kèm liên kết để nhân sự tự tạo mật khẩu và chấp nhận lời mời với vai trò Quản lý."
         >
           <form className="flex flex-col gap-1" onSubmit={createStaff} noValidate>
+            <fieldset disabled={busy} className="contents">
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <Field id="staff-full-name" label="Họ tên" required error={fields?.FullName?.[0]}>
                 <Input id="staff-full-name" value={inviteFullName} onChange={(event) => setInviteFullName(event.target.value)} placeholder="Nguyễn Văn B" />
@@ -361,6 +485,7 @@ export function OwnerStaffView() {
                 {busy ? 'Đang gửi email…' : 'Gửi lời mời'}
               </Button>
             </div>
+            </fieldset>
           </form>
         </Section>
       ) : null}
@@ -369,16 +494,26 @@ export function OwnerStaffView() {
         title="Danh sách"
         description={loading ? 'Đang tải…' : `${totalCount} tài khoản trong nhà trọ.`}
         actions={
-          <label className="relative block w-full sm:w-64">
-            <span className="sr-only">Tìm nhân sự</span>
-            <SearchIcon className="text-ink-muted pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
-            <Input
-              className="pl-9"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Tìm theo tên, email, số điện thoại…"
-            />
-          </label>
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <label className="relative block w-full sm:w-64">
+              <span className="sr-only">Tìm nhân sự</span>
+              <SearchIcon className="text-ink-muted pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+              <Input
+                className="pl-9"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Tìm theo tên, email, số điện thoại…"
+              />
+            </label>
+            <Button
+              variant="ghost"
+              icon={<RefreshCwIcon className="size-3.5" />}
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              Làm mới
+            </Button>
+          </div>
         }
       >
         {loading ? <Loading /> : null}
@@ -434,7 +569,7 @@ export function OwnerStaffView() {
                         <span className="text-ink-muted">—</span>
                       )}
                     </TableCell>
-                    <TableCell className="w-px text-right whitespace-nowrap">{renderAction(user)}</TableCell>
+                    <TableCell className="w-px text-right whitespace-nowrap">{renderRowActions(user)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -448,7 +583,7 @@ export function OwnerStaffView() {
                     <span className="block font-semibold break-words">{user.fullName}</span>
                     <span className="text-ink-muted block text-xs break-all">{user.email}</span>
                   </div>
-                  <div className="shrink-0">{renderAction(user)}</div>
+                  <div className="shrink-0">{renderRowActions(user)}</div>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {renderRole(user)}
@@ -479,6 +614,106 @@ export function OwnerStaffView() {
           />
         ) : null}
       </Section>
+
+      <Dialog
+        open={Boolean(editing)}
+        onOpenChange={(open) => (!open ? setEditing(null) : undefined)}
+      >
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Sửa thông tin nhân sự</DialogTitle>
+            <DialogDescription>
+              Cập nhật thông tin cá nhân của {editing?.fullName} ({editing?.email}).
+            </DialogDescription>
+          </DialogHeader>
+          <form className="flex flex-col gap-1" onSubmit={saveEdit} noValidate>
+            <fieldset disabled={editBusy} className="contents">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field id="edit-staff-name" label="Họ và tên" required className="sm:col-span-2">
+                <Input
+                  id="edit-staff-name"
+                  value={editFullName}
+                  onChange={(event) => setEditFullName(event.target.value)}
+                />
+              </Field>
+              <Field id="edit-staff-phone" label="Số điện thoại" required>
+                <Input
+                  id="edit-staff-phone"
+                  inputMode="tel"
+                  value={editPhone}
+                  onChange={(event) => setEditPhone(event.target.value)}
+                />
+              </Field>
+              <Field id="edit-staff-id-number" label="Số CCCD" hint="Gồm 9 đến 12 chữ số." required>
+                <Input
+                  id="edit-staff-id-number"
+                  inputMode="numeric"
+                  maxLength={12}
+                  value={editIdNumber}
+                  onChange={(event) =>
+                    setEditIdNumber(event.target.value.replace(/\D/g, '').slice(0, 12))
+                  }
+                />
+              </Field>
+              <Field id="edit-staff-dob" label="Ngày sinh" hint="Phải đủ 18 tuổi trở lên." required>
+                <DateInput
+                  id="edit-staff-dob"
+                  value={editDob}
+                  max={latestBirthDate()}
+                  onChange={(event) => setEditDob(event.target.value)}
+                />
+              </Field>
+              <Field id="edit-staff-gender" label="Giới tính" required>
+                <SimpleSelect
+                  id="edit-staff-gender"
+                  value={editGender}
+                  onValueChange={setEditGender}
+                  options={[
+                    { value: '0', label: 'Nam' },
+                    { value: '1', label: 'Nữ' },
+                  ]}
+                />
+              </Field>
+              <Field id="edit-staff-address" label="Địa chỉ" required className="sm:col-span-2">
+                <Input
+                  id="edit-staff-address"
+                  value={editAddress}
+                  onChange={(event) => setEditAddress(event.target.value)}
+                />
+              </Field>
+            </div>
+            <FormError
+              error={editError}
+              labels={{
+                FullName: 'Họ và tên',
+                PhoneNumber: 'Số điện thoại',
+                Address: 'Địa chỉ',
+                IdNumber: 'Số CCCD',
+                Dob: 'Ngày sinh',
+              }}
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="ghost" type="button" onClick={() => setEditing(null)} disabled={editBusy}>
+                Hủy
+              </Button>
+              <Button
+                type="submit"
+                loading={editBusy}
+                disabled={
+                  !editFullName.trim() ||
+                  !editPhone.trim() ||
+                  !editAddress.trim() ||
+                  !editIdNumber.trim() ||
+                  !editDob
+                }
+              >
+                Lưu thay đổi
+              </Button>
+            </div>
+            </fieldset>
+          </form>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

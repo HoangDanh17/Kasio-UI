@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { MessageSquareIcon } from 'lucide-react';
+import { MessageSquareIcon, RefreshCwIcon, RotateCcwIcon } from 'lucide-react';
 import { api, messageOf } from '@/api/client';
 import type { PagedResponse, TicketResponse, TicketStatus } from '@/api/types';
 import { useAuth } from '@/auth/AuthProvider';
@@ -9,6 +9,7 @@ import { TicketChatDialog } from '@/components/TicketChatDialog';
 import { buttonVariants } from '@/components/ui/button';
 import {
   Badge,
+  Button,
   DateInput,
   EmptyState,
   ErrorNote,
@@ -186,6 +187,31 @@ export function OwnerTicketsView() {
                 aria-label="Lọc đến ngày"
               />
             </div>
+            <Button
+              variant="ghost"
+              icon={<RotateCcwIcon className="size-3.5" />}
+              onClick={() => {
+                setSearch('');
+                setAppliedSearch('');
+                setStatus('');
+                setFrom('');
+                setTo('');
+                setPage(1);
+              }}
+              disabled={
+                !search.trim() && !appliedSearch && !status && !from && !to
+              }
+            >
+              Xóa bộ lọc
+            </Button>
+            <Button
+              variant="ghost"
+              icon={<RefreshCwIcon className="size-3.5" />}
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              Làm mới
+            </Button>
           </div>
         }
       >

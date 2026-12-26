@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ApiError, api, messageOf } from '@/api/client';
 import { FormError } from '@/components/FormError';
 import { PasswordInput } from '@/components/PasswordInput';
+import { VietnamAddressFields } from '@/components/VietnamAddressFields';
 import {
   Button,
   DateInput,
@@ -22,7 +23,7 @@ import type {
   Gender,
   StaffInvitationInfo,
 } from '@/api/types';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, isAtLeastAge, isValidCitizenId, latestBirthDate } from '@/lib/format';
 import { meetsPasswordPolicy, PASSWORD_HINT } from '@/lib/password';
 
 export function AcceptInvitationView() {
@@ -32,6 +33,9 @@ export function AcceptInvitationView() {
   const [error, setError] = useState<unknown>(null);
   const [password, setPassword] = useState('');
   const [address, setAddress] = useState('');
+  const [addressWard, setAddressWard] = useState('');
+  const [addressProvince, setAddressProvince] = useState('');
+  const [idNumber, setIdNumber] = useState('');
   const [gender, setGender] = useState<Gender>(0);
   const [dob, setDob] = useState('');
   const [formError, setFormError] = useState<unknown>(null);
@@ -77,13 +81,37 @@ export function AcceptInvitationView() {
       return;
     }
 
+    if (!isAtLeastAge(dob)) {
+      setFormError(new ApiError(400, 'Nhân sự phải đủ 18 tuổi trở lên.'));
+      return;
+    }
+
+    if (!isValidCitizenId(idNumber)) {
+      setFormError(new ApiError(400, 'Số CCCD gồm 9 đến 12 chữ số.'));
+      return;
+    }
+
+    if (!address.trim() || !addressWard.trim() || !addressProvince.trim()) {
+      setFormError(
+        new ApiError(
+          400,
+          'Vui lòng nhập đầy đủ địa chỉ (số nhà, phường/xã, tỉnh/thành phố).',
+        ),
+      );
+      return;
+    }
+
     setBusy(true);
     setFormError(null);
 
     const payload: AcceptStaffInvitationPayload = {
       token,
       password,
-      address: address.trim(),
+      address: [address, addressWard, addressProvince]
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .join(', '),
+      idNumber: idNumber.trim(),
       gender,
       dob,
     };
@@ -140,6 +168,7 @@ export function AcceptInvitationView() {
           description={`Email: ${info.email} · Điện thoại: ${info.phoneNumber} · Hết hạn ${formatDateTime(info.expiresAt)}`}
         >
           <form className="flex flex-col gap-1" onSubmit={submit} noValidate>
+            <fieldset disabled={busy} className="contents">
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <Field
                 id="accept-password"
@@ -156,11 +185,17 @@ export function AcceptInvitationView() {
                   placeholder="Ví dụ: Kasio@2026"
                 />
               </Field>
-              <Field id="accept-dob" label="Ngày sinh" required error={fields?.Dob?.[0]}>
+              <Field
+                id="accept-dob"
+                label="Ngày sinh"
+                hint="Phải đủ 18 tuổi trở lên."
+                required
+                error={fields?.Dob?.[0]}
+              >
                 <DateInput
                   id="accept-dob"
                   value={dob}
-                  max={new Date().toISOString().slice(0, 10)}
+                  max={latestBirthDate()}
                   onChange={(event) => setDob(event.target.value)}
                 />
               </Field>
@@ -175,14 +210,46 @@ export function AcceptInvitationView() {
                   ]}
                 />
               </Field>
-              <Field id="accept-address" label="Địa chỉ" required error={fields?.Address?.[0]}>
+              <Field id="accept-id-number" label="Số CCCD" required error={fields?.IdNumber?.[0]}>
+                <Input
+                  id="accept-id-number"
+                  inputMode="numeric"
+                  maxLength={12}
+                  value={idNumber}
+                  onChange={(event) =>
+                    setIdNumber(event.target.value.replace(/\D/g, '').slice(0, 12))
+                  }
+                  placeholder="079123456789"
+                />
+              </Field>
+              <Field
+                id="accept-address"
+                label="Địa chỉ (số nhà, đường)"
+                required
+                error={fields?.Address?.[0]}
+                className="lg:col-span-2"
+              >
                 <Input
                   id="accept-address"
                   value={address}
                   onChange={(event) => setAddress(event.target.value)}
-                  placeholder="Địa chỉ hiện tại"
+                  placeholder="12 Lê Lợi"
                 />
               </Field>
+              <div className="lg:col-span-2">
+                <VietnamAddressFields
+                  idPrefix="accept-address"
+                  province={addressProvince}
+                  ward={addressWard}
+                  onChange={(patch) => {
+                    if (patch.province !== undefined) {
+                      setAddressProvince(patch.province);
+                      setAddressWard('');
+                    }
+                    if (patch.ward !== undefined) setAddressWard(patch.ward);
+                  }}
+                />
+              </div>
             </div>
 
             <FormError
@@ -191,15 +258,30 @@ export function AcceptInvitationView() {
                 Password: 'Mật khẩu',
                 Dob: 'Ngày sinh',
                 Address: 'Địa chỉ',
+                Ward: 'Phường / xã',
+                Province: 'Tỉnh / thành phố',
+                IdNumber: 'Số CCCD',
                 Gender: 'Giới tính',
               }}
             />
 
             <div className="pt-1.5">
-              <Button type="submit" loading={busy} disabled={!password || !address.trim() || !dob}>
+              <Button
+                type="submit"
+                loading={busy}
+                disabled={
+                  !password ||
+                  !address.trim() ||
+                  !addressWard ||
+                  !addressProvince ||
+                  !idNumber.trim() ||
+                  !dob
+                }
+              >
                 {busy ? 'Đang kích hoạt…' : 'Chấp nhận lời mời'}
               </Button>
             </div>
+            </fieldset>
           </form>
         </Section>
       ) : null}

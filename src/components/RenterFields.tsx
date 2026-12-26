@@ -2,12 +2,16 @@ import type { Gender } from '@/api/types';
 import { fieldError, type FieldErrors } from '@/api/client';
 import { latestBirthDate } from '@/lib/format';
 import { DateInput, Field, Input, SimpleSelect } from './ui';
+import { VietnamAddressFields } from './VietnamAddressFields';
 
 export type RenterDraft = {
   fullName: string;
   email: string;
   phoneNumber: string;
   address: string;
+  province: string;
+  ward: string;
+  idNumber: string;
   gender: string;
   dob: string;
 };
@@ -18,6 +22,9 @@ export function emptyRenter(): RenterDraft {
     email: '',
     phoneNumber: '',
     address: '',
+    province: '',
+    ward: '',
+    idNumber: '',
     gender: '0',
     dob: '',
   };
@@ -28,6 +35,9 @@ export function renterToPayload(draft: RenterDraft): {
   renterEmail: string;
   renterPhone: string;
   renterAddress: string;
+  renterWard: string;
+  renterProvince: string;
+  renterIdNumber: string;
   renterGender: Gender;
   renterDob: string;
 } {
@@ -36,6 +46,9 @@ export function renterToPayload(draft: RenterDraft): {
     renterEmail: draft.email.trim(),
     renterPhone: draft.phoneNumber.trim(),
     renterAddress: draft.address.trim(),
+    renterWard: draft.ward.trim(),
+    renterProvince: draft.province.trim(),
+    renterIdNumber: draft.idNumber.trim(),
     renterGender: Number(draft.gender) === 1 ? 1 : 0,
     renterDob: draft.dob ? `${draft.dob}T00:00:00Z` : '',
   };
@@ -98,13 +111,22 @@ export function RenterFields({ idPrefix, draft, errors, onChange }: RenterFields
         />
       </Field>
 
-      <Field id={id('address')} label="Địa chỉ liên hệ" required error={error('RenterAddress')}>
+      <Field
+        id={id('idNumber')}
+        label="Số CCCD"
+        hint="Gồm 9 đến 12 chữ số."
+        required
+        error={error('RenterIdNumber')}
+      >
         <Input
-          id={id('address')}
-          value={draft.address}
-          onChange={(event) => onChange({ address: event.target.value })}
-          autoComplete="street-address"
-          placeholder="Quận 1, TP. Hồ Chí Minh"
+          id={id('idNumber')}
+          inputMode="numeric"
+          maxLength={12}
+          value={draft.idNumber}
+          onChange={(event) =>
+            onChange({ idNumber: event.target.value.replace(/\D/g, '').slice(0, 12) })
+          }
+          placeholder="079123456789"
         />
       </Field>
 
@@ -134,6 +156,33 @@ export function RenterFields({ idPrefix, draft, errors, onChange }: RenterFields
           ]}
         />
       </Field>
+
+      <Field
+        id={id('address')}
+        label="Địa chỉ (số nhà, đường)"
+        required
+        error={error('RenterAddress')}
+        className="lg:col-span-2"
+      >
+        <Input
+          id={id('address')}
+          value={draft.address}
+          onChange={(event) => onChange({ address: event.target.value })}
+          autoComplete="street-address"
+          placeholder="12 Lê Lợi"
+        />
+      </Field>
+
+      <div className="lg:col-span-2">
+        <VietnamAddressFields
+          idPrefix={`${idPrefix}-address`}
+          province={draft.province}
+          ward={draft.ward}
+          provinceError={error('RenterProvince')}
+          wardError={error('RenterWard')}
+          onChange={(patch) => onChange(patch)}
+        />
+      </div>
     </div>
   );
 }

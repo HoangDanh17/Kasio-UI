@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { RefreshCwIcon, RotateCcwIcon } from 'lucide-react';
 import { api, messageOf } from '@/api/client';
 import type { AuditLogResponse, PagedResponse } from '@/api/types';
 import {
@@ -143,6 +144,7 @@ export function AuditLogView() {
           </Button>
           <Button
             variant="ghost"
+            icon={<RotateCcwIcon className="size-3.5" />}
             onClick={() => {
               setSearch('');
               setAction('');
@@ -152,7 +154,15 @@ export function AuditLogView() {
             }}
             disabled={loading}
           >
-            Xóa lọc
+            Xóa bộ lọc
+          </Button>
+          <Button
+            variant="ghost"
+            icon={<RefreshCwIcon className="size-3.5" />}
+            onClick={() => void load(page)}
+            disabled={loading}
+          >
+            Làm mới
           </Button>
           <span className="text-ink-muted text-[12.5px]">{total} bản ghi</span>
         </div>

@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MessageSquareIcon, RefreshCwIcon, SendIcon } from 'lucide-react';
+import type { HubConnection } from '@microsoft/signalr';
 import { api, assetUrl, messageOf } from '@/api/client';
+import { createRealtimeConnection, HubConnectionState } from '@/lib/realtime';
 import { notify } from '@/lib/toast';
-import type { TicketMessage, TicketResponse } from '@/api/types';
+import type { LeaseResponse, TicketMessage, TicketResponse } from '@/api/types';
 import { useAuth } from '@/auth/AuthProvider';
 import { ImageLightbox } from '@/components/ImageLightbox';
 import {
@@ -40,7 +42,9 @@ export function TicketChatDialog({
   const [error, setError] = useState<unknown>(null);
   const [sending, setSending] = useState(false);
   const [photoIndex, setPhotoIndex] = useState<number | null>(null);
+  const [leaseClosed, setLeaseClosed] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const connectionRef = useRef<HubConnection | null>(null);
 
   const load = useCallback(async () => {
     if (!ticket) return;
@@ -58,26 +62,89 @@ export function TicketChatDialog({
     if (open && ticket) {
       setMessages(null);
       setBody('');
+      setLeaseClosed(false);
       void load();
+
+      if (user?.roleName === 'renter') {
+        api<LeaseResponse>(`/api/leases/${ticket.leaseId}`)
+          .then((lease) => {
+            setLeaseClosed(lease.status === 'Terminated' || lease.status === 'Cancelled');
+          })
+          .catch(() => setLeaseClosed(false));
+      }
     }
-  }, [load, open, ticket]);
+  }, [load, open, ticket, user?.roleName]);
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
   }, [messages]);
 
+  const appendMessage = useCallback((message: TicketMessage) => {
+    setMessages((current) => {
+      if (current?.some((item) => item.id === message.id)) {
+        return current;
+      }
+
+      return [...(current ?? []), message];
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!open || !ticket) return;
+
+    let cancelled = false;
+    const connection = createRealtimeConnection('/hubs/tickets');
+    connectionRef.current = connection;
+
+    connection.on('TicketMessageCreated', (message: TicketMessage) => {
+      if (message.ticketId === ticket.id) {
+        appendMessage(message);
+      }
+    });
+
+    void (async () => {
+      try {
+        await connection.start();
+        if (cancelled) return;
+        await connection.invoke('JoinTicket', ticket.id);
+      } catch {
+        // Rơi về REST polling/refresh nếu hub không khả dụng.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      connectionRef.current = null;
+      connection.off('TicketMessageCreated');
+      void (async () => {
+        try {
+          if (connection.state === HubConnectionState.Connected) {
+            await connection.invoke('LeaveTicket', ticket.id);
+          }
+        } catch {
+          // Bỏ qua lỗi khi đóng kết nối.
+        }
+        await connection.stop();
+      })();
+    };
+  }, [appendMessage, open, ticket]);
+
   async function send() {
-    if (!ticket || !body.trim()) return;
+    if (!ticket || !body.trim() || leaseClosed) return;
 
     setSending(true);
     setError(null);
 
     try {
-      const created = await api<TicketMessage>(`/api/tickets/${ticket.id}/messages`, {
-        method: 'POST',
-        body: JSON.stringify({ body: body.trim() }),
-      });
-      setMessages((current) => [...(current ?? []), created]);
+      const connection = connectionRef.current;
+      const created =
+        connection?.state === HubConnectionState.Connected
+          ? await connection.invoke<TicketMessage>('SendMessage', ticket.id, body.trim())
+          : await api<TicketMessage>(`/api/tickets/${ticket.id}/messages`, {
+              method: 'POST',
+              body: JSON.stringify({ body: body.trim() }),
+            });
+      appendMessage(created);
       setBody('');
     } catch (sendError) {
       setError(sendError);
@@ -185,29 +252,36 @@ export function TicketChatDialog({
               })}
             </div>
 
-            <div className="flex shrink-0 items-end gap-2">
-              <Textarea
-                rows={2}
-                value={body}
-                onChange={(event) => setBody(event.target.value)}
-                placeholder="Nhập tin nhắn trao đổi…"
-                disabled={sending}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey) {
-                    event.preventDefault();
-                    void send();
-                  }
-                }}
-              />
-              <Button
-                onClick={() => void send()}
-                disabled={sending || !body.trim()}
-                icon={<SendIcon className="size-4" />}
-                className="shrink-0"
-              >
-                {sending ? 'Đang gửi…' : 'Gửi'}
-              </Button>
-            </div>
+            {leaseClosed ? (
+              <p className="border-line bg-surface-alt/60 text-ink-muted shrink-0 rounded-xl border px-3.5 py-3 text-[13px]">
+                Hợp đồng đã kết thúc — bạn chỉ có thể xem trao đổi, không thể gửi thêm tin nhắn.
+              </p>
+            ) : (
+              <div className="flex shrink-0 items-end gap-2">
+                <Textarea
+                  rows={2}
+                  value={body}
+                  onChange={(event) => setBody(event.target.value)}
+                  placeholder="Nhập tin nhắn trao đổi…"
+                  disabled={sending}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.shiftKey) {
+                      event.preventDefault();
+                      void send();
+                    }
+                  }}
+                />
+                <Button
+                  onClick={() => void send()}
+                  loading={sending}
+                  disabled={!body.trim()}
+                  icon={<SendIcon className="size-4" />}
+                  className="shrink-0"
+                >
+                  {sending ? 'Đang gửi…' : 'Gửi'}
+                </Button>
+              </div>
+            )}
           </>
         ) : null}
       </DialogContent>

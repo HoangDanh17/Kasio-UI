@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { RotateCcwIcon } from 'lucide-react';
+import { RefreshCwIcon, RotateCcwIcon } from 'lucide-react';
 import { ApiError, api, assetUrl, fieldError, messageOf } from '@/api/client';
 import type {
   CreateViewingRequestPayload,
@@ -36,6 +36,7 @@ import { formatDate, formatMoney, formatNumber } from '@/lib/format';
 import { notify } from '@/lib/toast';
 import { FormError } from '@/components/FormError';
 import { ImageLightbox } from '@/components/ImageLightbox';
+import { VietnamAddressFields } from '@/components/VietnamAddressFields';
 
 const PAGE_SIZE = 9;
 const MIN_LEAD_TIME_MS = 60_000;
@@ -51,10 +52,8 @@ export function MarketplaceView() {
   const [province, setProvince] = useState('');
   const [ward, setWard] = useState('');
   const [minRent, setMinRent] = useState('');
-  const [maxRent, setMaxRent] = useState('');
   const [minArea, setMinArea] = useState('');
   const [maxArea, setMaxArea] = useState('');
-  const [amenities, setAmenities] = useState('');
   const [sort, setSort] = useState('newest');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -91,10 +90,8 @@ export function MarketplaceView() {
       if (province.trim()) query.set('province', province.trim());
       if (ward.trim()) query.set('ward', ward.trim());
       if (minRent) query.set('minRent', minRent);
-      if (maxRent) query.set('maxRent', maxRent);
       if (minArea) query.set('minArea', minArea);
       if (maxArea) query.set('maxArea', maxArea);
-      if (amenities.trim()) query.set('amenities', amenities.trim());
 
       setListings(
         await api<PagedResponse<MarketplaceListingSummary>>(
@@ -108,7 +105,7 @@ export function MarketplaceView() {
     } finally {
       setLoading(false);
     }
-  }, [amenities, maxArea, maxRent, minArea, minRent, page, province, sort, ward]);
+  }, [maxArea, minArea, minRent, page, province, sort, ward]);
 
   useEffect(() => {
     void load();
@@ -187,24 +184,16 @@ export function MarketplaceView() {
     }
   }
 
-  const filterCount = [
-    province,
-    ward,
-    minRent,
-    maxRent,
-    minArea,
-    maxArea,
-    amenities,
-  ].filter((value) => value.trim().length > 0).length;
+  const filterCount = [province, ward, minRent, minArea, maxArea].filter(
+    (value) => value.trim().length > 0,
+  ).length;
 
   function resetFilters() {
     setProvince('');
     setWard('');
     setMinRent('');
-    setMaxRent('');
     setMinArea('');
     setMaxArea('');
-    setAmenities('');
     setSort('newest');
     setPage(1);
   }
@@ -212,11 +201,15 @@ export function MarketplaceView() {
   return (
     <div className="mx-auto min-h-dvh w-full max-w-6xl px-5 py-6 lg:px-8">
       <header className="mb-8 flex items-center justify-between gap-4">
-        <Link href="/" className="text-2xl font-semibold no-underline">
-          Kasio<span className="text-brand">.</span>
+        <Link href="/" aria-label="Kasio" className="inline-flex items-center no-underline">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/kasio-logo-ngang.svg" alt="Kasio" className="h-9 w-auto" />
         </Link>
         <div className="flex items-center gap-2">
-          <Link href="/login" className="text-brand text-sm font-medium">
+          <Link
+            href="/login"
+            className="border-brand bg-brand hover:bg-brand-hover inline-flex h-10 items-center rounded-lg border px-4 text-sm font-semibold text-white no-underline transition-colors"
+          >
             Đăng nhập
           </Link>
         </div>
@@ -229,30 +222,26 @@ export function MarketplaceView() {
 
       {error ? <ErrorNote message={messageOf(error)} onRetry={() => void load()} /> : null}
 
-      <Section title="Bộ lọc" description="Lọc theo khu vực, giá và tiện nghi.">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Field id="market-province" label="Tỉnh/Thành">
-            <Input
-              id="market-province"
-              value={province}
-              onChange={(event) => {
-                setProvince(event.target.value);
-                setPage(1);
-              }}
-              placeholder="VD: Hồ Chí Minh"
-            />
-          </Field>
-          <Field id="market-ward" label="Phường/Quận">
-            <Input
-              id="market-ward"
-              value={ward}
-              onChange={(event) => {
-                setWard(event.target.value);
-                setPage(1);
-              }}
-              placeholder="VD: Bến Nghé"
-            />
-          </Field>
+      <Section
+        title="Bộ lọc"
+        description="Lọc theo khu vực, giá và diện tích. Tin phù hợp bộ lọc được ưu tiên hiển thị trước, sau đó đến các tin còn lại."
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <VietnamAddressFields
+            idPrefix="market"
+            className="contents"
+            province={province}
+            ward={ward}
+            required={false}
+            onChange={(patch) => {
+              if (patch.province !== undefined) {
+                setProvince(patch.province);
+                setWard('');
+              }
+              if (patch.ward !== undefined) setWard(patch.ward);
+              setPage(1);
+            }}
+          />
           <Field id="market-min-rent" label="Giá từ">
             <MoneyInput
               id="market-min-rent"
@@ -262,17 +251,6 @@ export function MarketplaceView() {
                 setPage(1);
               }}
               placeholder="0"
-            />
-          </Field>
-          <Field id="market-max-rent" label="Giá đến">
-            <MoneyInput
-              id="market-max-rent"
-              value={maxRent}
-              onChange={(value) => {
-                setMaxRent(value);
-                setPage(1);
-              }}
-              placeholder="Không giới hạn"
             />
           </Field>
           <Field id="market-min-area" label="Diện tích từ (m²)">
@@ -301,17 +279,6 @@ export function MarketplaceView() {
               placeholder="VD: 40"
             />
           </Field>
-          <Field id="market-amenities" label="Tiện nghi" hint="Cách nhau bằng dấu phẩy.">
-            <Input
-              id="market-amenities"
-              value={amenities}
-              onChange={(event) => {
-                setAmenities(event.target.value);
-                setPage(1);
-              }}
-              placeholder="Wifi, Máy lạnh"
-            />
-          </Field>
           <Field id="market-sort" label="Sắp xếp">
             <SimpleSelect
               id="market-sort"
@@ -325,9 +292,21 @@ export function MarketplaceView() {
           <Button variant="ghost" icon={<RotateCcwIcon className="size-3.5" />} onClick={resetFilters} disabled={filterCount === 0}>
             Xóa bộ lọc
           </Button>
+          <Button
+            variant="ghost"
+            icon={<RefreshCwIcon className="size-3.5" />}
+            onClick={() => void load()}
+            disabled={loading}
+          >
+            Làm mới
+          </Button>
           <span className="text-ink-muted text-[12.5px]">
             {filterCount > 0 ? `${filterCount} bộ lọc đang áp dụng.` : 'Chưa áp dụng bộ lọc nào.'}
-            {listings ? ` ${listings.totalCount} tin phù hợp.` : ''}
+            {listings
+              ? filterCount > 0
+                ? ` ${listings.totalCount} tin đăng — tin phù hợp ưu tiên hiển thị trước.`
+                : ` ${listings.totalCount} tin đăng.`
+              : ''}
           </span>
         </div>
       </Section>
@@ -335,7 +314,10 @@ export function MarketplaceView() {
       {loading && !listings ? (
         <Loading label="Đang tìm tin đăng…" />
       ) : !listings || listings.items.length === 0 ? (
-        <EmptyState title="Chưa có tin phù hợp" body="Thử nới rộng khu vực hoặc khoảng giá." />
+        <EmptyState
+          title="Chưa có tin đăng"
+          body="Hiện chưa có tin đăng nào trên marketplace. Vui lòng quay lại sau."
+        />
       ) : (
         <>
           <div
@@ -349,22 +331,27 @@ export function MarketplaceView() {
                 className="border-line bg-surface hover:border-brand/40 flex cursor-pointer flex-col overflow-hidden rounded-2xl border text-left transition-colors"
                 onClick={() => setSelectedId(listing.id)}
               >
-                <div className="bg-surface-alt aspect-[4/3] w-full overflow-hidden">
-                  {listing.coverPhotoUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={assetUrl(listing.coverPhotoUrl)}
-                      alt={listing.title}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="text-ink-muted grid h-full place-items-center text-sm">
-                      Chưa có ảnh
-                    </div>
-                  )}
+                <div className="bg-surface-alt border-line aspect-[4/3] w-full overflow-hidden border-b">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={
+                      listing.coverPhotoUrl
+                        ? assetUrl(listing.coverPhotoUrl)
+                        : '/kasio-default-nha-tro.svg'
+                    }
+                    alt={listing.title}
+                    className="h-full w-full object-cover"
+                  />
                 </div>
                 <div className="flex flex-1 flex-col gap-2 p-4">
-                  <h3 className="line-clamp-2 text-[15px] font-semibold">{listing.title}</h3>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <h3 className="line-clamp-2 flex-1 text-[15px] font-semibold">{listing.title}</h3>
+                    {filterCount > 0 && listing.matchesFilter ? (
+                      <span className="bg-success-soft text-success shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold">
+                        Phù hợp bộ lọc
+                      </span>
+                    ) : null}
+                  </div>
                   <p className="text-ink-muted text-xs">
                     {listing.propertyName} · {listing.ward}, {listing.province}
                   </p>
@@ -391,9 +378,12 @@ export function MarketplaceView() {
             ))}
           </div>
 
-          {listings.totalPages > 1 ? (
-            <Pager page={page} totalPages={listings.totalPages} onChange={setPage} disabled={loading} />
-          ) : null}
+          <Pager
+            page={page}
+            totalPages={Math.max(1, listings.totalPages)}
+            onChange={setPage}
+            disabled={loading}
+          />
         </>
       )}
 
@@ -412,55 +402,68 @@ export function MarketplaceView() {
                 </DialogDescription>
               </DialogHeader>
 
-              {detail.photos.length > 0 ? (
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {detail.photos.map((photo, index) => (
-                    <button
-                      key={photo}
-                      type="button"
-                      onClick={() => setPhotoIndex(index)}
-                      className="border-line aspect-[4/3] cursor-zoom-in overflow-hidden rounded-xl border"
-                      aria-label={`Xem ảnh ${index + 1} của ${detail.title}`}
+              <div className="border-line overflow-hidden rounded-xl border">
+                {detail.photos.length > 0 ? (
+                  <div className="grid grid-cols-2 gap-2 p-2 sm:grid-cols-3">
+                    {detail.photos.map((photo, index) => (
+                      <button
+                        key={photo}
+                        type="button"
+                        onClick={() => setPhotoIndex(index)}
+                        className="border-line aspect-[4/3] cursor-zoom-in overflow-hidden rounded-xl border"
+                        aria-label={`Xem ảnh ${index + 1} của ${detail.title}`}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={assetUrl(photo)}
+                          alt={detail.title}
+                          className="h-full w-full object-cover transition-transform duration-300 hover:scale-[1.02]"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="bg-surface-alt aspect-[16/9] w-full overflow-hidden">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/kasio-default-nha-tro.svg"
+                      alt={detail.title}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="border-line bg-surface-alt/55 flex flex-col gap-3 rounded-xl border p-4">
+                <div className="flex flex-wrap items-center gap-4">
+                  <strong className="text-brand text-xl tabular-nums">
+                    {formatMoney(detail.rent)}
+                  </strong>
+                  <span className="text-ink-muted text-sm tabular-nums">
+                    {formatNumber(detail.area)} m² · cọc {formatMoney(detail.deposit)}
+                  </span>
+                  <Badge tone="ok">Đã duyệt</Badge>
+                </div>
+
+                <p className="text-ink-soft text-sm whitespace-pre-line">{detail.description}</p>
+
+                <div className="text-ink-muted flex flex-col gap-1 text-xs">
+                  <span>
+                    Địa chỉ: {detail.address ?? `${detail.ward}, ${detail.province}`}
+                  </span>
+                  <span>Đăng ngày {formatDate(detail.publishedAt)}</span>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {detail.amenities.map((amenity) => (
+                    <span
+                      key={amenity}
+                      className="border-line bg-surface text-ink-muted rounded-full border px-2.5 py-1 text-xs"
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={assetUrl(photo)}
-                        alt={detail.title}
-                        className="h-full w-full object-cover transition-transform duration-300 hover:scale-[1.02]"
-                      />
-                    </button>
+                      {amenity}
+                    </span>
                   ))}
                 </div>
-              ) : null}
-
-              <div className="flex flex-wrap items-center gap-4">
-                <strong className="text-brand text-xl tabular-nums">
-                  {formatMoney(detail.rent)}
-                </strong>
-                <span className="text-ink-muted text-sm tabular-nums">
-                  {formatNumber(detail.area)} m² · cọc {formatMoney(detail.deposit)}
-                </span>
-                <Badge tone="ok">Đã duyệt</Badge>
-              </div>
-
-              <p className="text-ink-soft text-sm whitespace-pre-line">{detail.description}</p>
-
-              <div className="text-ink-muted flex flex-wrap gap-x-4 gap-y-1 text-xs">
-                <span>
-                  Địa chỉ: {detail.address ?? `${detail.ward}, ${detail.province}`}
-                </span>
-                <span>Đăng ngày {formatDate(detail.publishedAt)}</span>
-              </div>
-
-              <div className="flex flex-wrap gap-1">
-                {detail.amenities.map((amenity) => (
-                  <span
-                    key={amenity}
-                    className="bg-surface-alt text-ink-muted rounded-full px-2.5 py-1 text-xs"
-                  >
-                    {amenity}
-                  </span>
-                ))}
               </div>
 
               <Section title="Gửi yêu cầu xem phòng">
@@ -470,6 +473,7 @@ export function MarketplaceView() {
                   </p>
                 ) : (
                   <form className="grid grid-cols-1 gap-3 sm:grid-cols-2" onSubmit={submitViewingRequest}>
+                    <fieldset disabled={requestBusy} className="contents">
                     <Field id="viewing-name" label="Họ tên" required error={fieldError(requestFields, 'Name')}>
                       <Input
                         id="viewing-name"
@@ -547,6 +551,7 @@ export function MarketplaceView() {
                         Gửi yêu cầu
                       </Button>
                     </div>
+                    </fieldset>
                   </form>
                 )}
               </Section>

@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   CopyIcon,
+  GaugeIcon,
   MoreHorizontalIcon,
   PencilIcon,
+  RefreshCwIcon,
   RotateCcwIcon,
   SearchIcon,
 } from 'lucide-react';
@@ -13,6 +15,7 @@ import { ApiError, api, assetUrl, fieldError, messageOf } from '@/api/client';
 import type {
   PagedResponse,
   PropertyResponse,
+  RoomMeterReadingLog,
   RoomResponse,
   RoomStatus,
   UpdateRoomPayload,
@@ -34,6 +37,7 @@ import {
   Section,
   SimpleSelect,
   Table,
+  Textarea,
   TableBody,
   TableCell,
   TableHead,
@@ -54,7 +58,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { formatArea, formatMoney, formatWardProvince } from '@/lib/format';
+import { formatArea, formatDateTime, formatMoney, formatNumber, formatWardProvince } from '@/lib/format';
 import { AmenityEditor, type AmenityDraft } from '@/components/AmenityEditor';
 import { FormError } from '@/components/FormError';
 import { ImageUploadField } from '@/components/ImageUploader';
@@ -66,6 +70,8 @@ type RoomDraft = {
   area: string;
   rent: string;
   deposit: string;
+  electricityReading: string;
+  waterReading: string;
   amenities: AmenityDraft[];
   images: string[];
   status: RoomStatus;
@@ -76,6 +82,8 @@ const EMPTY_DRAFT: RoomDraft = {
   area: '',
   rent: '',
   deposit: '',
+  electricityReading: '0',
+  waterReading: '0',
   amenities: [],
   images: [],
   status: 'Vacant',
@@ -87,6 +95,8 @@ function draftFromRoom(room: RoomResponse): RoomDraft {
     area: String(room.area),
     rent: String(room.rent),
     deposit: String(room.deposit),
+    electricityReading: String(room.electricityReading ?? 0),
+    waterReading: String(room.waterReading ?? 0),
     amenities: room.amenities.map((amenity) => ({
       name: amenity.name,
       quantity: String(amenity.quantity),
@@ -99,9 +109,11 @@ function draftFromRoom(room: RoomResponse): RoomDraft {
 function RoomActions({
   room,
   onEdit,
+  onAdjust,
 }: {
   room: RoomResponse;
   onEdit: (room: RoomResponse) => void;
+  onAdjust: (room: RoomResponse) => void;
 }) {
   return (
     <DropdownMenu>
@@ -120,6 +132,10 @@ function RoomActions({
           <PencilIcon />
           Sửa phòng
         </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => onAdjust(room)}>
+          <GaugeIcon />
+          Điều chỉnh chỉ số điện/nước
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onClick={() => {
@@ -135,7 +151,7 @@ function RoomActions({
 }
 
 export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
-  const { has } = useAuth();
+  const { user, has } = useAuth();
   const [property, setProperty] = useState<PropertyResponse | null>(null);
   const [rooms, setRooms] = useState<PagedResponse<RoomResponse> | null>(null);
   const [page, setPage] = useState(1);
@@ -150,7 +166,17 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
   const [formError, setFormError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
-  const canWrite = has('room.write');
+  const [adjustRoom, setAdjustRoom] = useState<RoomResponse | null>(null);
+  const [adjustElectricity, setAdjustElectricity] = useState('');
+  const [adjustWater, setAdjustWater] = useState('');
+  const [adjustReason, setAdjustReason] = useState('');
+  const [adjustLogs, setAdjustLogs] = useState<RoomMeterReadingLog[]>([]);
+  const [adjustLogsLoading, setAdjustLogsLoading] = useState(false);
+  const [adjustError, setAdjustError] = useState<unknown>(null);
+  const [adjustBusy, setAdjustBusy] = useState(false);
+
+  const isManager = user?.roleName === 'manager';
+  const canWrite = has('room.write') && !isManager;
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -258,7 +284,11 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
        } else {
          await api<RoomResponse>(`/api/properties/${propertyId}/rooms`, {
            method: 'POST',
-           body: JSON.stringify(payload),
+           body: JSON.stringify({
+             ...payload,
+             electricityReading: Number(draft.electricityReading) || 0,
+             waterReading: Number(draft.waterReading) || 0,
+           }),
          });
          notify.created('Đã tạo phòng', { description: payload.code });
        }
@@ -270,6 +300,62 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
        notify.error(messageOf(submitError));
      } finally {
       setBusy(false);
+    }
+  }
+
+  async function loadAdjustLogs(roomId: string) {
+    setAdjustLogsLoading(true);
+
+    try {
+      setAdjustLogs(
+        await api<RoomMeterReadingLog[]>(`/api/rooms/${roomId}/meter-reading-logs?take=30`),
+      );
+    } catch {
+      setAdjustLogs([]);
+    } finally {
+      setAdjustLogsLoading(false);
+    }
+  }
+
+  function openAdjust(room: RoomResponse) {
+    setAdjustRoom(room);
+    setAdjustElectricity(String(room.electricityReading ?? 0));
+    setAdjustWater(String(room.waterReading ?? 0));
+    setAdjustReason('');
+    setAdjustError(null);
+    setAdjustLogs([]);
+    void loadAdjustLogs(room.id);
+  }
+
+  async function saveAdjust(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!adjustRoom) return;
+
+    if (!adjustReason.trim()) {
+      setAdjustError(new ApiError(400, 'Nhập lý do điều chỉnh chỉ số.'));
+      return;
+    }
+
+    setAdjustBusy(true);
+    setAdjustError(null);
+
+    try {
+      await api<RoomResponse>(`/api/rooms/${adjustRoom.id}/meter-readings`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          electricityReading: Number(adjustElectricity) || 0,
+          waterReading: Number(adjustWater) || 0,
+          reason: adjustReason.trim(),
+        }),
+      });
+      notify.updated('Đã điều chỉnh chỉ số phòng', { description: adjustRoom.code });
+      setAdjustRoom(null);
+      await load();
+    } catch (saveError) {
+      setAdjustError(saveError);
+      notify.error(messageOf(saveError));
+    } finally {
+      setAdjustBusy(false);
     }
   }
 
@@ -342,8 +428,9 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
               ariaLabel="Lọc theo trạng thái phòng"
             />
             </div>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              icon={<RotateCcwIcon className="size-3.5" />}
               onClick={() => {
                 setSearch('');
                 setAppliedSearch('');
@@ -351,11 +438,17 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
                 setPage(1);
               }}
               disabled={filterCount === 0}
-              className="text-ink-muted hover:text-ink inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-medium whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <RotateCcwIcon className="size-3.5" />
-              Xóa lọc
-            </button>
+              Xóa bộ lọc
+            </Button>
+            <Button
+              variant="ghost"
+              icon={<RefreshCwIcon className="size-3.5" />}
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              Làm mới
+            </Button>
           </div>
           <p className="text-ink-muted mt-2 text-xs">
             {filterCount > 0
@@ -385,7 +478,9 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
                     <TableHead scope="col">Diện tích</TableHead>
                     <TableHead scope="col">Giá thuê</TableHead>
                     <TableHead scope="col">Tiền cọc</TableHead>
-                    <TableHead scope="col">Tiện nghi</TableHead>
+                    <TableHead scope="col">Điện / Nước</TableHead>
+                    <TableHead scope="col" className="hidden 2xl:table-cell">Tiện nghi</TableHead>
+                    <TableHead scope="col">Người ở</TableHead>
                     <TableHead scope="col">Trạng thái</TableHead>
                     <TableHead scope="col" className="w-px text-right whitespace-nowrap">
                       Hành động
@@ -397,18 +492,16 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
                     <TableRow key={room.id}>
                       <TableCell>
                         <span className="flex items-center gap-2.5">
-                          {room.images?.length ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={assetUrl(room.images[0])}
-                              alt={`Hiện trạng ${room.code}`}
-                              className="border-line size-9 rounded-lg border object-cover"
-                            />
-                          ) : (
-                            <span className="border-line text-ink-muted grid size-9 place-items-center rounded-lg border text-[10px]">
-                              Ảnh
-                            </span>
-                          )}
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={
+                              room.images?.length
+                                ? assetUrl(room.images[0])
+                                : '/kasio-default-nha-tro.svg'
+                            }
+                            alt={`Hiện trạng ${room.code}`}
+                            className="border-line size-9 rounded-lg border object-cover"
+                          />
                           <span className="font-semibold">{room.code}</span>
                         </span>
                       </TableCell>
@@ -419,7 +512,15 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
                       <TableCell className="text-ink-muted tabular-nums">
                         {formatMoney(room.deposit)}
                       </TableCell>
-                      <TableCell className="text-ink-muted max-w-[220px] text-[13px]">
+                      <TableCell className="text-ink-muted text-[12.5px] tabular-nums">
+                        <span className="block">
+                          Điện <strong className="text-ink">{formatNumber(room.electricityReading ?? 0)}</strong> kWh
+                        </span>
+                        <span className="block">
+                          Nước <strong className="text-ink">{formatNumber(room.waterReading ?? 0)}</strong> m³
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-ink-muted hidden max-w-[220px] text-[13px] 2xl:table-cell">
                         {room.amenities.length > 0 ? (
                           <span
                             className="block truncate"
@@ -436,13 +537,27 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
                         )}
                       </TableCell>
                       <TableCell>
+                        {room.activeLeaseId ? (
+                          <span>
+                            <span className="block text-xs font-semibold">
+                              {room.occupantCount} người
+                            </span>
+                            <span className="text-ink-muted block text-xs">
+                              Đại diện: {room.representativeFullName ?? '—'}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-ink-muted">—</span>
+                        )}
+                      </TableCell>
+                      <TableCell>
                         <Badge tone={ROOM_STATUS[room.status].tone}>
                           {ROOM_STATUS[room.status].label}
                         </Badge>
                       </TableCell>
                       <TableCell className="w-px text-right whitespace-nowrap">
                         {canWrite ? (
-                          <RoomActions room={room} onEdit={openEdit} />
+                          <RoomActions room={room} onEdit={openEdit} onAdjust={openAdjust} />
                         ) : (
                           <span className="text-ink-muted">—</span>
                         )}
@@ -459,14 +574,16 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <span className="flex items-center gap-2 font-semibold">
-                        {room.images?.length ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={assetUrl(room.images[0])}
-                            alt={`Hiện trạng ${room.code}`}
-                            className="border-line size-9 rounded-lg border object-cover"
-                          />
-                        ) : null}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={
+                            room.images?.length
+                              ? assetUrl(room.images[0])
+                              : '/kasio-default-nha-tro.svg'
+                          }
+                          alt={`Hiện trạng ${room.code}`}
+                          className="border-line size-9 rounded-lg border object-cover"
+                        />
                         {room.code}
                       </span>
                       <span className="text-ink-muted block text-xs tabular-nums">
@@ -485,12 +602,21 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
                         .join(', ')}
                     </span>
                   ) : null}
+                  {room.activeLeaseId ? (
+                    <span className="text-ink-muted mt-1 block text-xs">
+                      {room.occupantCount} người ở · Đại diện: {room.representativeFullName ?? '—'}
+                    </span>
+                  ) : null}
+                  <span className="text-ink-muted mt-1 block text-xs tabular-nums">
+                    Điện {formatNumber(room.electricityReading ?? 0)} kWh · Nước{' '}
+                    {formatNumber(room.waterReading ?? 0)} m³
+                  </span>
                   <div className="mt-2 flex items-center justify-between gap-3">
                     <span className="text-ink-muted text-xs tabular-nums">
                       Cọc {formatMoney(room.deposit)}
                     </span>
                     {canWrite ? (
-                      <RoomActions room={room} onEdit={openEdit} />
+                      <RoomActions room={room} onEdit={openEdit} onAdjust={openAdjust} />
                     ) : null}
                   </div>
                 </li>
@@ -521,6 +647,7 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
           </DialogHeader>
 
           <form className="flex flex-col gap-1" onSubmit={submit} noValidate>
+            <fieldset disabled={busy} className="contents">
             {lockedByLease ? (
               <div className="border-warn/30 bg-warn-soft/40 text-ink-soft mb-2 rounded-xl border px-3.5 py-3 text-[13px]">
                 Phòng <strong>{editing?.code}</strong> đang có hợp đồng hiệu lực. Giá thuê, tiền
@@ -583,6 +710,89 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
                 />
               </Field>
 
+              {editing ? (
+                <div className="border-line bg-surface-alt/60 rounded-xl border px-3.5 py-3 sm:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-ink-soft text-[13px] font-semibold">
+                        Chỉ số điện nước hiện tại của phòng (khóa)
+                      </p>
+                      <p className="text-ink-muted mt-1 text-xs">
+                        Không sửa trực tiếp tại form phòng. Cần điều chỉnh thì dùng thao tác
+                        “Điều chỉnh chỉ số điện/nước” và ghi rõ lý do để lưu lịch sử.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => {
+                        const target = editing;
+                        closeForm();
+                        openAdjust(target);
+                      }}
+                    >
+                      Điều chỉnh chỉ số
+                    </Button>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-[13px]">
+                    <span>
+                      Điện hiện tại:{' '}
+                      <strong className="tabular-nums">
+                        {formatNumber(editing.electricityReading ?? 0)} kWh
+                      </strong>
+                    </span>
+                    <span>
+                      Nước hiện tại:{' '}
+                      <strong className="tabular-nums">
+                        {formatNumber(editing.waterReading ?? 0)} m³
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <Field
+                    id="room-electricity"
+                    label="Chỉ số điện ban đầu (kWh)"
+                    hint="Mặc định 0. Nhập chỉ số công tơ hiện tại; sau khi tạo chỉ điều chỉnh được có ghi log."
+                    error={fieldError(fields, 'ElectricityReading')}
+                  >
+                    <Input
+                      id="room-electricity"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={draft.electricityReading}
+                      onChange={(event) =>
+                        setDraft({ ...draft, electricityReading: event.target.value })
+                      }
+                      placeholder="0"
+                    />
+                  </Field>
+                  <Field
+                    id="room-water"
+                    label="Chỉ số nước ban đầu (m³)"
+                    hint="Mặc định 0. Dùng làm chỉ số trước cho hợp đồng và hóa đơn đầu tiên."
+                    error={fieldError(fields, 'WaterReading')}
+                  >
+                    <Input
+                      id="room-water"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={draft.waterReading}
+                      onChange={(event) =>
+                        setDraft({ ...draft, waterReading: event.target.value })
+                      }
+                      placeholder="0"
+                    />
+                  </Field>
+                </>
+              )}
+
               <Field
                 id="room-images"
                 label="Ảnh hiện trạng phòng & vật dụng"
@@ -636,6 +846,8 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
                 Area: 'Diện tích',
                 Rent: 'Giá thuê',
                 Deposit: 'Tiền cọc',
+                ElectricityReading: 'Chỉ số điện ban đầu',
+                WaterReading: 'Chỉ số nước ban đầu',
                 Status: 'Trạng thái',
                 Amenities: 'Vật dụng',
               }}
@@ -649,7 +861,128 @@ export function OwnerPropertyRoomsView({ propertyId }: { propertyId: string }) {
                 {editing ? 'Lưu thay đổi' : 'Tạo phòng'}
               </Button>
             </div>
+            </fieldset>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(adjustRoom)}
+        onOpenChange={(open) => (!open ? setAdjustRoom(null) : undefined)}
+      >
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Điều chỉnh chỉ số phòng {adjustRoom?.code}</DialogTitle>
+            <DialogDescription>
+              Chỉ số phòng là chỉ số hiện tại dùng làm mốc cho người thuê mới. Mọi thay đổi đều
+              được ghi log kèm lý do, người thực hiện và thời gian.
+            </DialogDescription>
+          </DialogHeader>
+
+          {adjustRoom ? (
+            <div className="border-line bg-surface-alt/60 rounded-xl border px-3.5 py-3 text-[13px]">
+              Chỉ số hiện tại: <strong>Điện {formatNumber(adjustRoom.electricityReading ?? 0)} kWh</strong>{' '}
+              · <strong>Nước {formatNumber(adjustRoom.waterReading ?? 0)} m³</strong>
+            </div>
+          ) : null}
+
+          <form className="flex flex-col gap-4" onSubmit={saveAdjust} noValidate>
+            <fieldset disabled={adjustBusy} className="contents">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field id="adjust-electricity" label="Chỉ số điện mới (kWh)" required>
+                  <Input
+                    id="adjust-electricity"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={adjustElectricity}
+                    onChange={(event) => setAdjustElectricity(event.target.value)}
+                    disabled={adjustBusy}
+                  />
+                </Field>
+                <Field id="adjust-water" label="Chỉ số nước mới (m³)" required>
+                  <Input
+                    id="adjust-water"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={adjustWater}
+                    onChange={(event) => setAdjustWater(event.target.value)}
+                    disabled={adjustBusy}
+                  />
+                </Field>
+              </div>
+              <Field id="adjust-reason" label="Lý do điều chỉnh" required>
+                <Textarea
+                  id="adjust-reason"
+                  rows={2}
+                  value={adjustReason}
+                  onChange={(event) => setAdjustReason(event.target.value)}
+                  placeholder="Ví dụ: thay đồng hồ, ghi nhầm chỉ số khi tạo phòng…"
+                  disabled={adjustBusy}
+                />
+              </Field>
+              <FormError
+                error={adjustError}
+                labels={{
+                  ElectricityReading: 'Chỉ số điện mới',
+                  WaterReading: 'Chỉ số nước mới',
+                  Reason: 'Lý do điều chỉnh',
+                }}
+              />
+              <div className="flex justify-end gap-2">
+                <Button
+                  variant="ghost"
+                  type="button"
+                  onClick={() => setAdjustRoom(null)}
+                  disabled={adjustBusy}
+                >
+                  Hủy
+                </Button>
+                <Button
+                  type="submit"
+                  loading={adjustBusy}
+                  disabled={
+                    !adjustReason.trim() ||
+                    (Number(adjustElectricity) === (adjustRoom?.electricityReading ?? 0) &&
+                      Number(adjustWater) === (adjustRoom?.waterReading ?? 0))
+                  }
+                >
+                  Lưu điều chỉnh
+                </Button>
+              </div>
+            </fieldset>
+          </form>
+
+          <div>
+            <p className="text-ink-soft mb-2 text-[13px] font-semibold">Lịch sử điều chỉnh</p>
+            {adjustLogsLoading ? (
+              <Loading label="Đang tải lịch sử…" />
+            ) : adjustLogs.length === 0 ? (
+              <p className="text-ink-muted text-[12.5px]">Chưa có điều chỉnh nào.</p>
+            ) : (
+              <ul className="border-line divide-line max-h-56 divide-y overflow-y-auto rounded-xl border text-[12.5px]">
+                {adjustLogs.map((log) => (
+                  <li key={log.id} className="px-3 py-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold">{log.changedByName}</span>
+                      <span className="text-ink-muted tabular-nums">
+                        {formatDateTime(log.changedAt)}
+                      </span>
+                    </div>
+                    <p className="text-ink-muted mt-1 tabular-nums">
+                      Điện {formatNumber(log.oldElectricityReading)} →{' '}
+                      {formatNumber(log.newElectricityReading)} kWh · Nước{' '}
+                      {formatNumber(log.oldWaterReading)} → {formatNumber(log.newWaterReading)} m³
+                    </p>
+                    <p className="text-ink-soft mt-0.5">{log.reason}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
     </>

@@ -1,37 +1,11 @@
-import type { TokenResponse } from './types';
+const configuredApiBase = process.env.NEXT_PUBLIC_API_URL ?? '';
 
-const configuredApiBase = process.env.NEXT_PUBLIC_API_URL;
-
-if (!configuredApiBase) {
-  throw new Error('Thiếu cấu hình NEXT_PUBLIC_API_URL.');
-}
-
-export const API_BASE: string = configuredApiBase;
+export const API_BASE: string = configuredApiBase.replace(/\/+$/, '');
 
 export function assetUrl(url: string | null | undefined): string {
   if (!url) return '';
   return /^https?:\/\//.test(url) ? url : `${API_BASE}${url.startsWith('/') ? '' : '/'}${url}`;
 }
-
-const ACCESS_KEY = 'kasio.access';
-const REFRESH_KEY = 'kasio.refresh';
-
-export const tokenStore = {
-  get access(): string | null {
-    return localStorage.getItem(ACCESS_KEY);
-  },
-  get refresh(): string | null {
-    return localStorage.getItem(REFRESH_KEY);
-  },
-  set(tokens: TokenResponse): void {
-    localStorage.setItem(ACCESS_KEY, tokens.accessToken);
-    localStorage.setItem(REFRESH_KEY, tokens.refreshToken);
-  },
-  clear(): void {
-    localStorage.removeItem(ACCESS_KEY);
-    localStorage.removeItem(REFRESH_KEY);
-  },
-};
 
 export type FieldErrors = Record<string, string[]>;
 
@@ -75,10 +49,16 @@ async function toError(response: Response): Promise<ApiError> {
     payload = null;
   }
 
+  const fieldMessages = payload?.errors
+    ? Object.values(payload.errors).flat().filter((value): value is string => Boolean(value))
+    : [];
   const message =
     payload?.detail ??
-    payload?.title ??
+    fieldMessages[0] ??
     payload?.message ??
+    (payload?.title && payload.title !== 'One or more validation errors occurred.'
+      ? payload.title
+      : undefined) ??
     `Yêu cầu thất bại (HTTP ${response.status}).`;
 
   return new ApiError(
@@ -93,25 +73,16 @@ async function toError(response: Response): Promise<ApiError> {
 let refreshInFlight: Promise<boolean> | null = null;
 
 async function refreshSession(): Promise<boolean> {
-  const refreshToken = tokenStore.refresh;
-
-  if (!refreshToken) {
-    return false;
-  }
-
   refreshInFlight ??= (async () => {
-    const response = await fetch(`${API_BASE}/api/auth/refresh`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
-    });
-
-    if (!response.ok) {
+    try {
+      const response = await fetch(`${API_BASE}/api/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      return response.ok;
+    } catch {
       return false;
     }
-
-    tokenStore.set((await response.json()) as TokenResponse);
-    return true;
   })().finally(() => {
     refreshInFlight = null;
   });
@@ -119,7 +90,7 @@ async function refreshSession(): Promise<boolean> {
   return refreshInFlight;
 }
 
-async function send(path: string, init: RequestInit, authenticated: boolean): Promise<Response> {
+async function send(path: string, init: RequestInit): Promise<Response> {
   const headers = new Headers(init.headers);
 
   if (
@@ -130,26 +101,17 @@ async function send(path: string, init: RequestInit, authenticated: boolean): Pr
     headers.set('Content-Type', 'application/json');
   }
 
-  const access = tokenStore.access;
-
-  if (authenticated && access) {
-    headers.set('Authorization', `Bearer ${access}`);
-  }
-
-  return fetch(`${API_BASE}${path}`, { ...init, headers });
+  return fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers,
+    credentials: 'include',
+  });
 }
 
 async function refreshAfterUnauthorized(): Promise<boolean> {
-  if (!tokenStore.refresh) {
-    tokenStore.clear();
-    window.dispatchEvent(new Event('kasio:session-expired'));
-    return false;
-  }
-
   const refreshed = await refreshSession();
 
   if (!refreshed) {
-    tokenStore.clear();
     window.dispatchEvent(new Event('kasio:session-expired'));
   }
 
@@ -162,13 +124,13 @@ export async function api<T>(
   options: { auth?: boolean } = {},
 ): Promise<T> {
   const authenticated = options.auth ?? true;
-  let response = await send(path, init, authenticated);
+  let response = await send(path, init);
 
   if (response.status === 401 && authenticated) {
     const refreshed = await refreshAfterUnauthorized();
 
     if (refreshed) {
-      response = await send(path, init, authenticated);
+      response = await send(path, init);
     }
   }
 
@@ -208,16 +170,7 @@ export function messageOf(error: unknown): string {
   return 'Không kết nối được máy chủ. Vui lòng thử lại sau.';
 }
 
-export async function downloadAuthenticated(path: string, fallbackName: string): Promise<void> {
-  let response = await send(path, {}, true);
-
-  if (response.status === 401) {
-    const refreshed = await refreshAfterUnauthorized();
-    if (refreshed) {
-      response = await send(path, {}, true);
-    }
-  }
-
+async function saveFileResponse(response: Response, fallbackName: string): Promise<void> {
   if (!response.ok) {
     throw await toError(response);
   }
@@ -232,4 +185,22 @@ export async function downloadAuthenticated(path: string, fallbackName: string):
   link.download = fileName;
   link.click();
   URL.revokeObjectURL(url);
+}
+
+export async function downloadAuthenticated(path: string, fallbackName: string): Promise<void> {
+  let response = await send(path, {});
+
+  if (response.status === 401) {
+    const refreshed = await refreshAfterUnauthorized();
+    if (refreshed) {
+      response = await send(path, {});
+    }
+  }
+
+  await saveFileResponse(response, fallbackName);
+}
+
+export async function downloadPublic(path: string, fallbackName: string): Promise<void> {
+  const response = await fetch(`${API_BASE}${path}`, { credentials: 'include' });
+  await saveFileResponse(response, fallbackName);
 }

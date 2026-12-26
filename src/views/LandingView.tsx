@@ -6,7 +6,6 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import {
   ArrowRight,
-  BadgeCheck,
   Building2,
   ClipboardList,
   DoorOpen,
@@ -14,10 +13,35 @@ import {
   ReceiptText,
   Wrench,
 } from 'lucide-react';
-import { api, assetUrl } from '@/api/client';
-import type { MarketplaceListingSummary, PagedResponse } from '@/api/types';
 import { homePathFor, useAuth } from '@/auth/AuthProvider';
 import { formatMoney } from '@/lib/format';
+
+const SAMPLE_LISTINGS = [
+  {
+    id: 'sample-1',
+    title: 'Phòng trọ sạch gần trung tâm',
+    ward: 'Bến Nghé',
+    province: 'TP. Hồ Chí Minh',
+    rent: 3_500_000,
+    coverPhotoUrl: '/kasio-default-nha-tro.svg',
+  },
+  {
+    id: 'sample-2',
+    title: 'Phòng có gác lửng, máy lạnh',
+    ward: 'Thảo Điền',
+    province: 'TP. Hồ Chí Minh',
+    rent: 4_200_000,
+    coverPhotoUrl: '/kasio-default-nha-tro.svg',
+  },
+  {
+    id: 'sample-3',
+    title: 'Phòng gần trường đại học',
+    ward: 'Dịch Vọng',
+    province: 'Hà Nội',
+    rent: 2_800_000,
+    coverPhotoUrl: '/kasio-default-nha-tro.svg',
+  },
+];
 
 const STEPS = [
   {
@@ -46,17 +70,6 @@ const LEDGER = [
 export function LandingView() {
   const { status, user } = useAuth();
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const [listings, setListings] = useState<MarketplaceListingSummary[]>([]);
-
-  useEffect(() => {
-    api<PagedResponse<MarketplaceListingSummary>>(
-      '/api/marketplace/listings?page=1&pageSize=3&sort=newest',
-      {},
-      { auth: false },
-    )
-      .then((result) => setListings(result.items))
-      .catch(() => setListings([]));
-  }, []);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -97,26 +110,27 @@ export function LandingView() {
     });
 
     return () => mm.revert();
-  }, [listings.length]);
+  }, []);
 
   const dashboardHref = status === 'authenticated' ? homePathFor(user) : '/login';
 
   return (
     <div ref={rootRef} className="bg-bg text-ink min-h-dvh overflow-x-hidden">
       <header className="landing-nav mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-5 py-5 lg:px-8">
-        <Link href="/" className="text-[24px] font-semibold tracking-[-0.03em] no-underline">
-          Kasio<span className="text-brand">.</span>
+        <Link href="/" aria-label="Kasio" className="inline-flex items-center no-underline">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/kasio-logo-ngang.svg" alt="Kasio" className="h-9 w-auto" />
         </Link>
         <nav className="flex items-center gap-1.5 text-[13px] font-semibold">
           <Link
             href="/marketplace"
-            className="text-ink-soft hover:bg-surface rounded-lg px-3 py-2 no-underline transition-colors"
+            className="border-line-strong bg-surface text-ink hover:bg-surface-alt rounded-lg border px-3.5 py-2 no-underline transition-colors"
           >
             Tìm phòng
           </Link>
           <Link
             href={status === 'authenticated' ? dashboardHref : '/login'}
-            className="border-line-strong bg-surface text-ink hover:bg-surface-alt rounded-lg border px-3.5 py-2 no-underline transition-colors"
+            className="border-brand bg-brand hover:bg-brand-hover rounded-lg border px-3.5 py-2 text-white no-underline shadow-sm transition-colors"
           >
             {status === 'authenticated' ? 'Bảng điều khiển' : 'Đăng nhập'}
           </Link>
@@ -137,7 +151,7 @@ export function LandingView() {
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
               <Link
-                className="bg-brand hover:bg-brand-hover inline-flex h-11 items-center gap-2 rounded-xl px-5 text-[14px] font-semibold text-white no-underline shadow-[0_10px_24px_-12px_rgba(29,92,73,0.65)] transition-colors"
+                className="bg-brand hover:bg-brand-hover inline-flex h-11 items-center gap-2 rounded-xl px-5 text-[14px] font-semibold text-white no-underline shadow-[0_10px_24px_-12px_rgba(15,76,92,0.65)] transition-colors"
                 href="/marketplace"
               >
                 Xem phòng đang cho thuê
@@ -151,54 +165,39 @@ export function LandingView() {
               </Link>
             </div>
 
-            <p className="landing-hero-note text-ink-muted mt-5 flex items-center gap-2 text-[12.5px]">
-              <BadgeCheck className="text-brand size-4" />
-              Không cần cài đặt. Đăng nhập bằng tài khoản được cấp hoặc OTP qua email.
-            </p>
           </div>
 
           <div className="landing-orbit relative mx-auto w-full max-w-[460px]">
             <div className="bg-rail pointer-events-none absolute -inset-x-6 top-8 bottom-0 -z-10 rounded-[28px] opacity-[0.06]" />
-            {listings.length > 0 ? (
-              <div className="flex flex-col gap-3">
-                {listings.map((listing, index) => (
-                  <Link
-                    key={listing.id}
-                    href="/marketplace"
-                    className="landing-card border-line bg-surface hover:border-brand/40 flex gap-3 overflow-hidden rounded-2xl border p-2.5 no-underline shadow-[0_18px_40px_-32px_rgba(19,25,22,0.5)] transition-colors"
-                    style={{ marginLeft: index === 1 ? '22px' : index === 2 ? '44px' : undefined }}
-                  >
-                    <div className="bg-surface-alt h-[88px] w-[112px] shrink-0 overflow-hidden rounded-xl">
-                      {listing.coverPhotoUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={assetUrl(listing.coverPhotoUrl)}
-                          alt={listing.title}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : null}
-                    </div>
-                    <div className="min-w-0 self-center">
-                      <p className="line-clamp-1 text-[13.5px] font-semibold">{listing.title}</p>
-                      <p className="text-ink-muted mt-0.5 line-clamp-1 text-[11.5px]">
-                        {listing.ward}, {listing.province}
-                      </p>
-                      <p className="text-brand mt-1 text-[14px] font-bold tabular-nums">
-                        {formatMoney(listing.rent)}
-                        <span className="text-ink-muted text-[11px] font-medium"> / tháng</span>
-                      </p>
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            ) : (
-              <div className="landing-card border-line bg-surface rounded-2xl border p-6 shadow-[0_18px_40px_-32px_rgba(19,25,22,0.5)]">
-                <p className="text-[13px] font-semibold">Tin đăng đã duyệt sẽ xuất hiện ở đây</p>
-                <p className="text-ink-muted mt-1 text-[12.5px]">
-                  Marketplace công khai danh sách phòng đang cho thuê từ các chủ trọ trên Kasio.
-                </p>
-              </div>
-            )}
+            <div className="flex flex-col gap-3">
+              {SAMPLE_LISTINGS.map((listing, index) => (
+                <Link
+                  key={listing.id}
+                  href="/marketplace"
+                  className="landing-card border-line bg-surface hover:border-brand/40 flex gap-3 overflow-hidden rounded-2xl border p-2.5 no-underline shadow-[0_18px_40px_-32px_rgba(19,25,22,0.5)] transition-colors"
+                  style={{ marginLeft: index === 1 ? '22px' : index === 2 ? '44px' : undefined }}
+                >
+                  <div className="bg-surface-alt border-line h-[88px] w-[112px] shrink-0 overflow-hidden rounded-xl border">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={listing.coverPhotoUrl}
+                      alt={listing.title}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0 self-center">
+                    <p className="line-clamp-1 text-[13.5px] font-semibold">{listing.title}</p>
+                    <p className="text-ink-muted mt-0.5 line-clamp-1 text-[11.5px]">
+                      {listing.ward}, {listing.province}
+                    </p>
+                    <p className="text-brand mt-1 text-[14px] font-bold tabular-nums">
+                      {formatMoney(listing.rent)}
+                      <span className="text-ink-muted text-[11px] font-medium"> / tháng</span>
+                    </p>
+                  </div>
+                </Link>
+              ))}
+            </div>
 
             <div className="landing-card border-line bg-surface mt-3 rounded-2xl border p-4 shadow-[0_18px_40px_-34px_rgba(19,25,22,0.5)]">
               <p className="text-[10.5px] font-semibold tracking-[0.09em] uppercase text-ink-muted">

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { EyeIcon, PencilIcon, PlusIcon, XIcon } from 'lucide-react';
+import { EyeIcon, PencilIcon, PlusIcon, RefreshCwIcon, RotateCcwIcon, XIcon } from 'lucide-react';
 import { ApiError, api, assetUrl, fieldError, messageOf } from '@/api/client';
 import type {
   CreateListingPayload,
@@ -343,6 +343,7 @@ export function OwnerListingsView() {
           description="Tin mới vào hàng chờ duyệt; tenant bật tự duyệt thì hiển thị ngay. Sửa tin đã publish sẽ tạo bản chờ duyệt, bản cũ vẫn hiển thị."
         >
           <form className="flex flex-col gap-1" onSubmit={submit} noValidate>
+            <fieldset disabled={busy} className="contents">
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
               <Field id="listing-room" label="Phòng" required className="xl:col-span-2">
                 <SimpleSelect
@@ -478,6 +479,7 @@ export function OwnerListingsView() {
                 Hủy
               </Button>
             </div>
+            </fieldset>
           </form>
         </Section>
       ) : null}
@@ -501,8 +503,29 @@ export function OwnerListingsView() {
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Tìm tiêu đề…"
-              className="w-48"
+              className="w-44"
             />
+            <Button
+              variant="ghost"
+              icon={<RotateCcwIcon className="size-3.5" />}
+              onClick={() => {
+                setSearch('');
+                setAppliedSearch('');
+                setStatus('');
+                setPage(1);
+              }}
+              disabled={!search.trim() && !appliedSearch && !status}
+            >
+              Xóa bộ lọc
+            </Button>
+            <Button
+              variant="ghost"
+              icon={<RefreshCwIcon className="size-3.5" />}
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              Làm mới
+            </Button>
           </div>
         }
       >

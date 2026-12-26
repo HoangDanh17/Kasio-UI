@@ -172,7 +172,8 @@ export function AdminTenantDetailView({ tenantId }: { tenantId: string }) {
             <div className="pt-1.5">
               <Button
                 variant="danger"
-                disabled={statusBusy || !suspendReason.trim()}
+                loading={statusBusy}
+                disabled={!suspendReason.trim()}
                 onClick={() => void suspendTenant()}
               >
                 {statusBusy ? 'Đang khóa…' : 'Tạm khóa nhà trọ'}
@@ -185,7 +186,7 @@ export function AdminTenantDetailView({ tenantId }: { tenantId: string }) {
               Lý do đang khóa: <strong>{tenant.statusReason || 'Chưa ghi lý do'}</strong>
             </p>
             <div>
-              <Button disabled={statusBusy} onClick={() => void activateTenant()}>
+              <Button loading={statusBusy} onClick={() => void activateTenant()}>
                 {statusBusy ? 'Đang mở khóa…' : 'Mở khóa nhà trọ'}
               </Button>
             </div>
@@ -195,9 +196,38 @@ export function AdminTenantDetailView({ tenantId }: { tenantId: string }) {
 
       <Section title="Thông tin chung">
         <dl className="grid gap-3.5 sm:grid-cols-2">
-          {[
-            { label: 'Chủ nhà trọ', value: tenant.ownerName ?? 'Chưa gắn chủ' },
-            { label: 'Email chủ trọ', value: tenant.ownerEmail ?? '—' },
+          {([
+            { label: 'Chủ nhà trọ', value: tenant.ownerName ?? 'Chưa gắn chủ', className: '' },
+            { label: 'Email chủ trọ', value: tenant.ownerEmail ?? '—', className: '' },
+            {
+              label: 'Số điện thoại chủ trọ',
+              value: tenant.ownerPhone ? (
+                <a className="text-brand no-underline" href={`tel:${tenant.ownerPhone}`}>
+                  {tenant.ownerPhone}
+                </a>
+              ) : (
+                '—'
+              ),
+              className: '',
+            },
+            {
+              label: 'Trạng thái tài khoản chủ trọ',
+              value:
+                tenant.ownerIsActive == null ? (
+                  '—'
+                ) : (
+                  <Badge tone={tenant.ownerIsActive ? 'ok' : 'danger'}>
+                    {tenant.ownerIsActive ? 'Đang hoạt động' : 'Đã khóa'}
+                  </Badge>
+                ),
+              className: '',
+            },
+            { label: 'Số CCCD chủ trọ', value: tenant.ownerIdNumber ?? '—', className: '' },
+            {
+              label: 'Địa chỉ liên hệ chủ trọ',
+              value: tenant.ownerAddress ?? '—',
+              className: 'sm:col-span-2',
+            },
             {
               label: 'Trạng thái',
               value: (
@@ -205,12 +235,16 @@ export function AdminTenantDetailView({ tenantId }: { tenantId: string }) {
                   {TENANT_STATUS[tenant.status].label}
                 </Badge>
               ),
+              className: '',
             },
-            { label: 'Số cơ sở', value: String(tenant.properties.length) },
-            { label: 'Tổng số phòng', value: String(totalRooms) },
-            { label: 'Phòng đang thuê', value: String(occupiedRooms) },
-          ].map((row) => (
-            <div key={row.label} className="border-line rounded-lg border px-3.5 py-3">
+            { label: 'Số cơ sở', value: String(tenant.properties.length), className: '' },
+            { label: 'Tổng số phòng', value: String(totalRooms), className: '' },
+            { label: 'Phòng đang thuê', value: String(occupiedRooms), className: '' },
+          ]).map((row) => (
+            <div
+              key={row.label}
+              className={`border-line rounded-lg border px-3.5 py-3 ${row.className}`}
+            >
               <dt className="text-ink-muted text-[11px] font-semibold tracking-[0.08em] uppercase">
                 {row.label}
               </dt>

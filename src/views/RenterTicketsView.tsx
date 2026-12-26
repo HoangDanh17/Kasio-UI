@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { MessageSquareIcon } from 'lucide-react';
+import { MessageSquareIcon, RefreshCwIcon, RotateCcwIcon } from 'lucide-react';
 import { ApiError, api, fieldError, messageOf } from '@/api/client';
 import type {
   CreateTicketPayload,
@@ -50,6 +50,7 @@ const PAGE_SIZE = 10;
 
 export function RenterTicketsView() {
   const [tickets, setTickets] = useState<PagedResponse<TicketResponse> | null>(null);
+  const [activeLeases, setActiveLeases] = useState<LeaseResponse[] | null>(null);
   const [leases, setLeases] = useState<LeaseResponse[]>([]);
   const [status, setStatus] = useState('');
   const [from, setFrom] = useState('');
@@ -96,6 +97,18 @@ export function RenterTicketsView() {
   }, [load]);
 
   useEffect(() => {
+    api<PagedResponse<LeaseResponse>>('/api/leases/me?page=1&pageSize=100')
+      .then((result) =>
+        setActiveLeases(
+          result.items.filter(
+            (lease) => lease.status === 'Active' || lease.status === 'EndingSoon',
+          ),
+        ),
+      )
+      .catch(() => setActiveLeases([]));
+  }, []);
+
+  useEffect(() => {
     if (!tickets) return;
     const url = new URL(window.location.href);
     const ticketId = url.searchParams.get('ticket');
@@ -121,6 +134,7 @@ export function RenterTicketsView() {
       const active = result.items.filter(
         (lease) => lease.status === 'Active' || lease.status === 'EndingSoon',
       );
+      setActiveLeases(active);
       setLeases(active);
 
       if (active.length > 0) {
@@ -179,6 +193,12 @@ export function RenterTicketsView() {
             variant={showForm ? 'ghost' : 'primary'}
             icon={showForm ? <CloseIcon /> : <PlusIcon />}
             onClick={() => (showForm ? closeForm() : void openForm())}
+            disabled={!showForm && activeLeases !== null && activeLeases.length === 0}
+            title={
+              activeLeases !== null && activeLeases.length === 0
+                ? 'Bạn không có hợp đồng đang hiệu lực để báo hư hỏng.'
+                : undefined
+            }
           >
             {showForm ? 'Đóng form' : 'Báo hư hỏng'}
           </Button>
@@ -193,6 +213,7 @@ export function RenterTicketsView() {
           description="Mô tả càng rõ càng nhanh xử lý: vị trí, hiện tượng, thời điểm."
         >
           <form className="flex flex-col gap-1" onSubmit={submit} noValidate>
+            <fieldset disabled={busy} className="contents">
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <Field
                 id="ticket-lease"
@@ -297,6 +318,7 @@ export function RenterTicketsView() {
                 Hủy
               </Button>
             </div>
+            </fieldset>
           </form>
         </Section>
       ) : null}
@@ -350,6 +372,27 @@ export function RenterTicketsView() {
                 aria-label="Lọc đến ngày"
               />
             </div>
+            <Button
+              variant="ghost"
+              icon={<RotateCcwIcon className="size-3.5" />}
+              onClick={() => {
+                setStatus('');
+                setFrom('');
+                setTo('');
+                setPage(1);
+              }}
+              disabled={!status && !from && !to}
+            >
+              Xóa bộ lọc
+            </Button>
+            <Button
+              variant="ghost"
+              icon={<RefreshCwIcon className="size-3.5" />}
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              Làm mới
+            </Button>
           </div>
         }
       >

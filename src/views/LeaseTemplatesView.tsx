@@ -1,7 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ArchiveIcon, CheckCircle2Icon, RotateCcwIcon, SearchIcon } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  ArchiveIcon,
+  CheckCircle2Icon,
+  RefreshCwIcon,
+  RotateCcwIcon,
+  SearchIcon,
+} from 'lucide-react';
 import { ApiError, api, fieldError, messageOf } from '@/api/client';
 import type { CreateLeaseTemplatePayload, LeaseTemplateResponse } from '@/api/types';
 import {
@@ -34,7 +40,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { FormError } from '@/components/FormError';
+import { LeaseDocumentPreview } from '@/components/LeaseDocumentPreview';
 import { formatDate, normalizeSearch } from '@/lib/format';
+import { LEASE_TEMPLATE_TOKENS, SAMPLE_LEASE_TEMPLATE_VALUES } from '@/lib/leaseTemplate';
 import { TEMPLATE_SCOPE, TEMPLATE_STATUS } from '@/lib/status';
 import { notify } from '@/lib/toast';
 
@@ -76,9 +84,11 @@ export function LeaseTemplatesView({ endpoint, scope, title, description }: Leas
     template: LeaseTemplateResponse;
     action: 'publish' | 'archive';
   } | null>(null);
+  const [previewTemplate, setPreviewTemplate] = useState<LeaseTemplateResponse | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -97,6 +107,24 @@ export function LeaseTemplatesView({ endpoint, scope, title, description }: Leas
   useEffect(() => {
     setPage(1);
   }, [search, statusFilter]);
+
+  function insertBodyToken(token: string) {
+    const textarea = bodyRef.current;
+    const start = textarea?.selectionStart ?? draft.body.length;
+    const end = textarea?.selectionEnd ?? start;
+
+    setDraft((current) => ({
+      ...current,
+      body: `${current.body.slice(0, start)}${token}${current.body.slice(end)}`,
+    }));
+
+    window.requestAnimationFrame(() => {
+      if (!textarea) return;
+      textarea.focus();
+      const cursor = start + token.length;
+      textarea.setSelectionRange(cursor, cursor);
+    });
+  }
 
   const fields = formError instanceof ApiError ? formError.fields : undefined;
   const filtered = useMemo(() => {
@@ -242,6 +270,7 @@ export function LeaseTemplatesView({ endpoint, scope, title, description }: Leas
           description="Mẫu chỉ dùng được để tạo hợp đồng sau khi được áp dụng. Nội dung đã tạo hợp đồng không bị ảnh hưởng khi sửa mẫu."
         >
           <form className="flex flex-col gap-1" onSubmit={createTemplate} noValidate>
+            <fieldset disabled={busy} className="contents">
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <Field
                 id="template-code"
@@ -278,26 +307,78 @@ export function LeaseTemplatesView({ endpoint, scope, title, description }: Leas
               </Field>
             </div>
 
-            <Field id="template-body" label="Nội dung điều khoản" required error={fieldError(fields, 'Body')}>
-              <Textarea
-                id="template-body"
-                rows={10}
-                value={draft.body}
-                onChange={(event) => setDraft({ ...draft, body: event.target.value })}
-                placeholder={'Điều 1: …\nĐiều 2: …'}
-              />
-            </Field>
+            <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
+              <div className="flex min-w-0 flex-col gap-3">
+                <Field
+                  id="template-body"
+                  label="Nội dung điều khoản"
+                  required
+                  error={fieldError(fields, 'Body')}
+                  hint="Mỗi điều khoản một đoạn, xuống dòng để tách từng thông tin. Bấm token bên dưới để chèn vào vị trí con trỏ."
+                >
+                  <Textarea
+                    id="template-body"
+                    ref={bodyRef}
+                    rows={22}
+                    className="min-h-[420px] font-mono text-[12.5px] leading-relaxed"
+                    value={draft.body}
+                    onChange={(event) => setDraft({ ...draft, body: event.target.value })}
+                    placeholder={'Điều 1. Các bên của hợp đồng\n1.1. Bên cho thuê (Bên A):\n- Họ tên: {{BEN_A}}\n...'}
+                  />
+                </Field>
+
+                <div className="border-line bg-surface-alt/40 rounded-xl border px-3.5 py-3">
+                  <p className="text-ink-soft text-xs font-semibold">
+                    Token tự động điền ({LEASE_TEMPLATE_TOKENS.length}) · Bấm để chèn
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {LEASE_TEMPLATE_TOKENS.map((item) => (
+                      <button
+                        key={item.token}
+                        type="button"
+                        title={`${item.label} — chèn ${item.token}`}
+                        className="border-line bg-surface text-ink-muted hover:border-brand hover:text-brand cursor-pointer rounded-md border px-1.5 py-0.5 font-mono text-[10.5px] transition-colors"
+                        onClick={() => insertBodyToken(item.token)}
+                      >
+                        + {item.token}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-ink-muted mt-2 text-[11.5px]">
+                    Token được hệ thống tự điền thông tin phòng, bên thuê, giá thuê, thời hạn… khi
+                    tạo hợp đồng và khi xem trước. Dùng dấu xuống dòng để tách từng field cho dễ đọc.
+                  </p>
+                </div>
+              </div>
+
+              <div className="min-w-0">
+                {draft.body.trim() ? (
+                  <LeaseDocumentPreview
+                    body={draft.body}
+                    values={SAMPLE_LEASE_TEMPLATE_VALUES}
+                    title="Xem trước mẫu đang soạn"
+                    hint="Cập nhật trực tiếp theo nội dung"
+                    className="xl:sticky xl:top-4"
+                  />
+                ) : (
+                  <div className="border-line bg-surface-alt/40 text-ink-muted grid min-h-[260px] place-items-center rounded-xl border px-4 text-center text-[13px]">
+                    Nhập nội dung điều khoản để xem trước bản hợp đồng hoàn chỉnh với dữ liệu mẫu.
+                  </div>
+                )}
+              </div>
+            </div>
 
             <FormError
               error={formError}
               labels={{ Code: 'Mã mẫu', Name: 'Tên mẫu', Body: 'Nội dung điều khoản' }}
             />
 
-            <div className="flex items-center gap-4 pt-1.5">
+            <div className="flex items-center gap-4 pt-3">
               <Button type="submit" loading={busy}>
                 Tạo mẫu
               </Button>
             </div>
+            </fieldset>
           </form>
         </Section>
       ) : null}
@@ -326,18 +407,25 @@ export function LeaseTemplatesView({ endpoint, scope, title, description }: Leas
               ariaLabel="Lọc trạng thái mẫu"
             />
             </div>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              icon={<RotateCcwIcon className="size-3.5" />}
               disabled={filterCount === 0}
               onClick={() => {
                 setSearch('');
                 setStatusFilter('');
               }}
-              className="text-ink-muted hover:text-ink inline-flex h-10 min-w-[84px] cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-xs whitespace-nowrap disabled:opacity-40"
             >
-              <RotateCcwIcon className="size-3.5" />
-              Xóa lọc
-            </button>
+              Xóa bộ lọc
+            </Button>
+            <Button
+              variant="ghost"
+              icon={<RefreshCwIcon className="size-3.5" />}
+              onClick={() => void load()}
+              disabled={!templates}
+            >
+              Làm mới
+            </Button>
           </div>
         </div>
 
@@ -404,7 +492,16 @@ export function LeaseTemplatesView({ endpoint, scope, title, description }: Leas
                         {formatDate(template.createdAt)}
                       </TableCell>
                       <TableCell className="w-px text-right whitespace-nowrap">
-                        {renderAction(template)}
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            className="border-line bg-surface text-ink-soft hover:border-brand hover:text-brand inline-flex h-8 cursor-pointer items-center rounded-lg border px-2.5 text-xs font-semibold"
+                            onClick={() => setPreviewTemplate(template)}
+                          >
+                            Xem trước
+                          </button>
+                          {renderAction(template)}
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -430,7 +527,16 @@ export function LeaseTemplatesView({ endpoint, scope, title, description }: Leas
                         </p>
                       </details>
                     </div>
-                    <div className="shrink-0">{renderAction(template)}</div>
+                    <div className="flex shrink-0 flex-col items-end gap-1.5">
+                      <button
+                        type="button"
+                        className="border-line bg-surface text-ink-soft hover:border-brand hover:text-brand inline-flex h-8 cursor-pointer items-center rounded-lg border px-2.5 text-xs font-semibold"
+                        onClick={() => setPreviewTemplate(template)}
+                      >
+                        Xem trước
+                      </button>
+                      {renderAction(template)}
+                    </div>
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <Badge tone={TEMPLATE_STATUS[template.status].tone}>
@@ -453,6 +559,30 @@ export function LeaseTemplatesView({ endpoint, scope, title, description }: Leas
           </>
         ) : null}
       </Section>
+
+      <Dialog
+        open={Boolean(previewTemplate)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewTemplate(null);
+        }}
+      >
+        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-4xl">
+          <DialogHeader>
+            <DialogTitle>{previewTemplate?.name ?? 'Xem trước mẫu hợp đồng'}</DialogTitle>
+            <DialogDescription>
+              Bản xem trước dạng tài liệu với dữ liệu mẫu; khi lập hợp đồng các token được điền
+              theo thông tin thực tế của phòng và người thuê.
+            </DialogDescription>
+          </DialogHeader>
+          {previewTemplate ? (
+            <LeaseDocumentPreview
+              body={previewTemplate.body}
+              values={SAMPLE_LEASE_TEMPLATE_VALUES}
+              title="Tài liệu hợp đồng"
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={Boolean(confirmAction)}

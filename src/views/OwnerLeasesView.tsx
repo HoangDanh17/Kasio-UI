@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { EyeIcon } from 'lucide-react';
+import { EyeIcon, RefreshCwIcon, RotateCcwIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ApiError, api, fieldError, messageOf } from '@/api/client';
@@ -17,6 +17,7 @@ import type {
 } from '@/api/types';
 import { useAuth } from '@/auth/AuthProvider';
 import { FormError } from '@/components/FormError';
+import { LeaseDocumentPreview } from '@/components/LeaseDocumentPreview';
 import { emptyRenter, renterToPayload, RenterFields, type RenterDraft } from '@/components/RenterFields';
 import {
   Badge,
@@ -47,14 +48,14 @@ import {
   formatDateOnly,
   formatMoney,
   isAtLeastAge,
+  isValidCitizenId,
   nextDayInput,
   previousDayInput,
   toDateInput,
 } from '@/lib/format';
 import { notify } from '@/lib/toast';
 import { LEASE_STATUS, LEASE_STATUS_OPTIONS } from '@/lib/status';
-
-const BILLING_CYCLES = ['Hàng tháng', 'Hàng quý', 'Nửa năm', 'Hàng năm'];
+import { cn } from '@/lib/utils';
 
 function FormBlock({
   title,
@@ -77,7 +78,7 @@ function FormBlock({
 }
 
 export function OwnerLeasesView() {
-  const { has } = useAuth();
+  const { has, user } = useAuth();
   const router = useRouter();
   const [leases, setLeases] = useState<PagedResponse<LeaseResponse> | null>(null);
   const [properties, setProperties] = useState<PropertyResponse[]>([]);
@@ -101,8 +102,6 @@ export function OwnerLeasesView() {
   const [endDate, setEndDate] = useState('');
   const [rent, setRent] = useState('');
   const [deposit, setDeposit] = useState('');
-  const [billingCycle, setBillingCycle] = useState(BILLING_CYCLES[0]);
-  const [paymentDueDay, setPaymentDueDay] = useState('5');
   const [formError, setFormError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
@@ -179,6 +178,47 @@ export function OwnerLeasesView() {
   );
   const activeProperty =
     properties.find((property) => property.id === propertyId) ?? properties[0] ?? null;
+  const selectedRoom = useMemo(
+    () => rooms.find((room) => room.id === roomId) ?? null,
+    [roomId, rooms],
+  );
+  const selectedTemplate = useMemo(
+    () => (templates ?? []).find((template) => template.id === templateId) ?? null,
+    [templateId, templates],
+  );
+  const previewValues = useMemo(() => {
+    const propertyAddress = activeProperty
+      ? [activeProperty.address, activeProperty.ward, activeProperty.province]
+          .filter((part) => Boolean(part?.trim()))
+          .join(', ')
+      : '';
+    const renterAddress = [renter.address, renter.ward, renter.province]
+      .filter((part) => Boolean(part?.trim()))
+      .join(', ');
+
+    return {
+      ownerName: user?.fullName ?? '',
+      ownerPhone: user?.phoneNumber ?? '',
+      tenantName: '',
+      propertyName: activeProperty?.name ?? '',
+      propertyAddress,
+      roomCode: selectedRoom?.code ?? '',
+      roomArea: selectedRoom?.area ?? 0,
+      renterFullName: renter.fullName,
+      renterGender: Number(renter.gender) === 1 ? 'Nữ' : 'Nam',
+      renterDob: renter.dob,
+      renterIdNumber: renter.idNumber,
+      renterPhone: renter.phoneNumber,
+      renterEmail: renter.email,
+      renterAddress,
+      startDate,
+      endDate,
+      rent: Number(rent) || 0,
+      deposit: Number(deposit) || 0,
+      billingCycle: 'Hàng tháng',
+      paymentDueDay: startDate ? Number(startDate.slice(8, 10)) : 1,
+    };
+  }, [activeProperty, deposit, endDate, renter, rent, selectedRoom, startDate, user]);
 
   async function openForm() {
     const today = new Date();
@@ -193,8 +233,6 @@ export function OwnerLeasesView() {
     setEndDate(toDateInput(addMonths(today, 12)));
     setRent('');
     setDeposit('');
-    setBillingCycle(BILLING_CYCLES[0]);
-    setPaymentDueDay('5');
 
     try {
       const available = await api<LeaseTemplateResponse[]>('/api/lease-templates/available');
@@ -270,6 +308,16 @@ export function OwnerLeasesView() {
       return;
     }
 
+    if (!isValidCitizenId(renter.idNumber)) {
+      setFormError(new ApiError(400, 'Số CCCD người thuê gồm 9 đến 12 chữ số.'));
+      return;
+    }
+
+    if (!renter.province.trim() || !renter.ward.trim()) {
+      setFormError(new ApiError(400, 'Chọn tỉnh/thành phố và phường/xã cho người thuê.'));
+      return;
+    }
+
     setBusy(true);
     setFormError(null);
 
@@ -281,8 +329,6 @@ export function OwnerLeasesView() {
       endDate,
       rent: Number(rent),
       deposit: Number(deposit),
-      billingCycle,
-      paymentDueDay: Number(paymentDueDay),
     };
 
     try {
@@ -342,6 +388,7 @@ export function OwnerLeasesView() {
           description="Chỉ phòng Trống mới lập được hợp đồng. Người thuê xác nhận qua link gửi tới email bên dưới."
         >
           <form className="flex flex-col gap-1" onSubmit={submit} noValidate>
+            <fieldset disabled={busy} className="contents">
             <FormBlock
               title="Phòng và mẫu hợp đồng"
               description={
@@ -399,30 +446,54 @@ export function OwnerLeasesView() {
 
               <Field
                 id="lease-template"
-                label="Mẫu hợp đồng"
+                label="Mẫu hợp đồng (Admin tạo sẵn)"
                 required
                 hint={
                   templates && templates.length === 0
-                    ? 'Chưa có mẫu nào đang áp dụng. Tạo mẫu của nhà trọ hoặc nhờ admin áp dụng mẫu hệ thống.'
-                    : 'Mẫu đang áp dụng được snapshot vào phiên bản hợp đồng.'
+                    ? 'Chưa có mẫu hệ thống nào đang áp dụng. Nhờ Admin kích hoạt mẫu trước khi lập hợp đồng.'
+                    : 'Chọn một mẫu đầy đủ điều khoản pháp lý. Nội dung mẫu được điền tự động từ thông tin bên dưới và snapshot vào phiên bản hợp đồng.'
                 }
                 error={fieldError(fields, 'TemplateId')}
                 className="lg:col-span-2"
               >
-                <SimpleSelect
-                  id="lease-template"
-                  value={templateId || null}
-                  onValueChange={setTemplateId}
-                  placeholder="Chọn mẫu…"
-                  options={(templates ?? []).map((template) => ({
-                    value: template.id,
-                    label: `${template.scope === 'System' ? 'Hệ thống' : 'Nhà trọ'} · ${template.name} (v${template.version})`,
-                  }))}
-                  disabled={!templates || templates.length === 0}
-                />
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Mẫu hợp đồng">
+                  {(templates ?? []).map((template) => {
+                    const active = template.id === templateId;
+
+                    return (
+                      <button
+                        key={template.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setTemplateId(template.id)}
+                        className={cn(
+                          'cursor-pointer rounded-xl border px-3.5 py-3 text-left transition-colors',
+                          active
+                            ? 'border-brand bg-brand-soft text-brand'
+                            : 'border-line bg-surface hover:border-brand/40',
+                        )}
+                      >
+                        <span className="block text-[13px] font-semibold">{template.name}</span>
+                        <span className="text-ink-muted mt-0.5 block text-[11.5px] font-normal">
+                          Mẫu hệ thống · v{template.version}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </Field>
             </div>
             </FormBlock>
+
+            {selectedTemplate ? (
+              <FormBlock
+                title="Bản hợp đồng hoàn chỉnh"
+                description="Bản xem trước cập nhật trực tiếp theo thông tin bạn điền. Hợp đồng chỉ có hiệu lực sau khi người thuê xác nhận biên bản check-in và thanh toán kỳ đầu (1 tháng tiền thuê + tiền cọc)."
+              >
+                <LeaseDocumentPreview body={selectedTemplate.body} values={previewValues} />
+              </FormBlock>
+            ) : null}
 
             <FormBlock
               title="Người thuê"
@@ -506,37 +577,12 @@ export function OwnerLeasesView() {
                 />
               </Field>
 
-              <Field
-                id="lease-cycle"
-                label="Chu kỳ thanh toán"
-                required
-                error={fieldError(fields, 'BillingCycle')}
-              >
-                <SimpleSelect
-                  id="lease-cycle"
-                  value={billingCycle}
-                  onValueChange={setBillingCycle}
-                  options={BILLING_CYCLES.map((cycle) => ({ value: cycle, label: cycle }))}
-                />
-              </Field>
-
-              <Field
-                id="lease-due-day"
-                label="Ngày đến hạn trong tháng"
-                hint="Từ 1 đến 28."
-                required
-                error={fieldError(fields, 'PaymentDueDay')}
-              >
-                <Input
-                  id="lease-due-day"
-                  type="number"
-                  min="1"
-                  max="28"
-                  value={paymentDueDay}
-                  onChange={(event) => setPaymentDueDay(event.target.value)}
-                  placeholder="VD: 10"
-                />
-              </Field>
+              <div className="border-line bg-surface-alt/60 text-ink-muted rounded-xl border px-4 py-3 text-xs lg:col-span-2">
+                Chu kỳ thanh toán mặc định là <strong>hàng tháng</strong>; hạn thanh toán tính theo
+                ngày của ngày bắt đầu
+                {startDate ? ` (ngày ${Number(startDate.slice(8, 10))})` : ''}. Nếu tháng đó không có
+                ngày tương ứng (ví dụ ngày 31), hạn sẽ chuyển sang ngày tiếp theo.
+              </div>
             </div>
             </FormBlock>
 
@@ -560,10 +606,12 @@ export function OwnerLeasesView() {
                 RenterEmail: 'Email người thuê',
                 RenterPhone: 'Số điện thoại',
                 RenterAddress: 'Địa chỉ',
+                RenterWard: 'Phường / xã',
+                RenterProvince: 'Tỉnh / thành phố',
+                RenterIdNumber: 'Số CCCD',
                 RenterDob: 'Ngày sinh',
                 Rent: 'Giá thuê',
                 Deposit: 'Tiền cọc',
-                PaymentDueDay: 'Ngày đến hạn',
               }}
             />
 
@@ -577,9 +625,11 @@ export function OwnerLeasesView() {
                 {busy ? 'Đang tạo…' : 'Tạo hợp đồng'}
               </Button>
               <p className="text-ink-muted text-xs">
-                Hệ thống gửi link xác nhận tới email người thuê. Hợp đồng chỉ hiệu lực sau khi người thuê xác nhận.
+                Hệ thống gửi link xác nhận tới email người thuê. Hợp đồng chỉ hiệu lực sau khi người
+                thuê xác nhận, xác nhận biên bản check-in và thanh toán kỳ đầu.
               </p>
             </div>
+            </fieldset>
           </form>
         </Section>
       ) : null}
@@ -588,16 +638,16 @@ export function OwnerLeasesView() {
         title="Danh sách hợp đồng"
         description={leases ? `${leases.totalCount} hợp đồng.` : undefined}
         actions={
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <Input
-              className="w-full sm:w-60"
+              className="w-full sm:w-56"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Tìm người thuê, email, SĐT…"
               aria-label="Tìm hợp đồng"
             />
             <SimpleSelect
-              className="w-full sm:w-56"
+              className="w-full sm:w-48"
               value={status || 'all'}
               onValueChange={(value) => {
                 setStatus(value === 'all' ? '' : value);
@@ -613,6 +663,27 @@ export function OwnerLeasesView() {
                 })),
               ]}
             />
+            <Button
+              variant="ghost"
+              icon={<RotateCcwIcon className="size-3.5" />}
+              onClick={() => {
+                setSearch('');
+                setAppliedSearch('');
+                setStatus('');
+                setPage(1);
+              }}
+              disabled={!search.trim() && !appliedSearch && !status}
+            >
+              Xóa bộ lọc
+            </Button>
+            <Button
+              variant="ghost"
+              icon={<RefreshCwIcon className="size-3.5" />}
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              Làm mới
+            </Button>
           </div>
         }
       >

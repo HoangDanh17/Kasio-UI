@@ -9,8 +9,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { ApiError, api, tokenStore } from '../api/client';
-import type { PermissionState, RenterOtpRequestedResponse, TokenResponse, UserResponse } from '../api/types';
+import { ApiError, api } from '../api/client';
+import type { PermissionState, RenterOtpRequestedResponse, UserResponse } from '../api/types';
 
 type Status = 'loading' | 'anonymous' | 'authenticated';
 
@@ -53,19 +53,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!tokenStore.access) {
-      reset();
-      return;
-    }
+    // Dọn token cũ từ thời còn lưu localStorage; từ giờ token nằm trong cookie HttpOnly.
+    window.localStorage.removeItem('kasio.access');
+    window.localStorage.removeItem('kasio.refresh');
 
     const restore = async () => {
       try {
         await loadSession();
       } catch (error) {
-        // Chỉ xoá token khi phiên thực sự hết hiệu lực (401). Lỗi mạng/API tạm thời
+        // Chỉ đăng xuất khi phiên thực sự hết hiệu lực (401). Lỗi mạng/API tạm thời
         // khi quay lại bằng nút Back được thử lại một lần trước khi kết luận.
         if (error instanceof ApiError && error.status === 401) {
-          tokenStore.clear();
           reset();
           return;
         }
@@ -92,31 +90,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('kasio:session-expired', onExpired);
   }, [reset]);
 
-  const applyTokens = useCallback(
-    async (tokens: TokenResponse) => {
-      tokenStore.set(tokens);
-
-      try {
-        await loadSession();
-      } catch (error) {
-        tokenStore.clear();
-        throw error;
-      }
-    },
-    [loadSession],
-  );
-
   const login = useCallback(
     async (email: string, password: string) => {
-      const tokens = await api<TokenResponse>(
+      await api<void>(
         '/api/auth/login',
         { method: 'POST', body: JSON.stringify({ email, password }) },
         { auth: false },
       );
-
-      await applyTokens(tokens);
+      await loadSession();
     },
-    [applyTokens],
+    [loadSession],
   );
 
   const requestRenterOtp = useCallback(
@@ -131,32 +114,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loginWithOtp = useCallback(
     async (email: string, code: string) => {
-      const tokens = await api<TokenResponse>(
+      await api<void>(
         '/api/auth/renter/otp/verify',
         { method: 'POST', body: JSON.stringify({ email, code }) },
         { auth: false },
       );
-
-      await applyTokens(tokens);
+      await loadSession();
     },
-    [applyTokens],
+    [loadSession],
   );
 
   const logout = useCallback(async () => {
-    const refreshToken = tokenStore.refresh;
-
     try {
-      if (refreshToken) {
-        await api('/api/auth/logout', {
-          method: 'POST',
-          body: JSON.stringify({ refreshToken }),
-        });
-      }
+      await api<void>('/api/auth/logout', { method: 'POST' }, { auth: false });
     } catch {
-      // Phiên đã hỏng thì vẫn phải xoá token cục bộ.
+      // Phiên đã hỏng thì vẫn phải đưa UI về trạng thái chưa đăng nhập.
     }
 
-    tokenStore.clear();
     reset();
   }, [reset]);
 

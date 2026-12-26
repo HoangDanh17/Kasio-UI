@@ -107,6 +107,7 @@ export function ChangePasswordDialog() {
           </DialogHeader>
 
           <form className="flex flex-col" onSubmit={submit} noValidate>
+            <fieldset disabled={busy} className="contents">
             <Field
               id="password-current"
               label="Mật khẩu hiện tại"
@@ -175,6 +176,7 @@ export function ChangePasswordDialog() {
                 Đổi mật khẩu
               </Button>
             </div>
+            </fieldset>
           </form>
         </DialogContent>
       </Dialog>
